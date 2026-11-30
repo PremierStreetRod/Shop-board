@@ -2335,6 +2335,18 @@ function css(){
    + ".s382 .ok{background:#30d158;color:#000}.s382 .no{background:#2c2c2e;color:#fff;border:1px solid #3a3a3c}.s382 .lk{display:block;text-align:center;color:#8e8e93;margin-top:12px;background:none;border:none;font-size:.95rem;width:100%;cursor:pointer}"
    + ".s382 .msg{color:#ffd60a;min-height:1.1em;margin-top:8px;font-size:.92rem}.s382 .mut{color:#8e8e93}"
    + ".s382 .pk{display:block;width:100%;text-align:left;background:#2c2c2e;border:none;border-radius:10px;color:#fff;padding:12px;margin-top:6px;font-size:1rem;cursor:pointer}.s382 .pk.a{outline:2px solid #ffd60a}"
+   // Block 388: the follow-up once clocked out + the step-Done card — big plain buttons, one job each
+   + ".s382 .out388{background:#1d5a2d;border-radius:14px;padding:16px;text-align:center;font-size:1.5rem;font-weight:900;color:#fff;line-height:1.25}.s382 .out388 small{display:block;font-size:.95rem;font-weight:600;opacity:.9;margin-top:4px}"
+   + ".c388{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:6px 0 4px}"
+   + ".c388 .ch{display:block;width:100%;text-align:left;background:#2c2c2e;border:2px solid #3a3a3c;border-radius:12px;color:#fff;padding:13px 12px;font-size:1rem;line-height:1.25;cursor:pointer;touch-action:manipulation}"
+   + ".c388 .ch b{display:block;font-size:.78rem;color:#8e8e93;font-weight:700;margin-bottom:2px}.c388 .ch.on{background:#152a1b;border-color:#30d158}.c388 .ch.on b{color:#30d158}.c388 .ch.pick{border-color:#ffd60a}"
+   + ".n388{grid-column:1/-1;background:#26231a;border:2px solid #ffd60a;border-radius:12px;padding:12px}.n388 .t{font-weight:800;font-size:1.05rem;margin-bottom:8px}"
+   + ".n388 .ns{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.n388 .ns button{background:#1d3a5c;color:#fff;border:none;border-radius:12px;font-size:1.45rem;font-weight:800;padding:14px 0;cursor:pointer;touch-action:manipulation}"
+   + ".n388 .ns button.o{background:#3a3a3c;font-size:1rem}.n388 input{width:110px;background:#111;border:1px solid #3a3a3c;border-radius:10px;padding:12px;font-size:20px;color:#fff}.n388 .go{background:#30d158;color:#000;border:none;border-radius:10px;padding:13px 18px;font-weight:800;font-size:1rem;margin-left:8px;cursor:pointer}"
+   + ".l388{display:block;width:100%;background:none;border:none;color:#8ec9ff;font-size:1rem;font-weight:700;text-align:left;padding:12px 2px;cursor:pointer}"
+   + ".s388{position:fixed;left:8px;right:8px;bottom:8px;z-index:8500;max-width:720px;margin:0 auto;background:#1c1c1e;border:2px solid #0a84ff;border-radius:16px;padding:12px 12px 6px;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.6);font-size:16px;max-height:70vh;overflow-y:auto}"
+   + ".s388 .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:800;font-size:1.08rem}.s388 .x{background:#2c2c2e;border:none;border-radius:10px;color:#fff;font-size:.95rem;font-weight:700;padding:10px 14px;cursor:pointer}"
+   + ".s388 .ok3{color:#30d158;font-weight:800;font-size:1.1rem;padding:10px 2px}.s388 .mut{color:#8e8e93}"
    + "";
   document.body.appendChild(s);   // body, never head: the in-place redraw (Block 357) compares the head and would fall back to a full reload
 }
@@ -2349,7 +2361,7 @@ function toast(t){ var m = el("sup382m"); if (m) m.textContent = t || ""; }
 function send(r){
   var k = keyOf(r);
   S.chain[k] = (S.chain[k] || Promise.resolve()).then(function(){
-    var b = { qty: Number(r.qty) || 0, build_id: r.build_id || null, line_id: r.line_id || null, src: S.view.mode };
+    var b = { qty: Number(r.qty) || 0, build_id: r.build_id || null, line_id: r.line_id || null, src: r.src || S.view.mode };   // Block 388: a row from the step card says step
     if (r.id) b.row_id = r.id; else if (r.item_id) b.item_id = r.item_id; else { b.write_in = r.write_in; b.unit = r.unit; }
     return fetch("/api/supplies/set", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", keepalive: true, body: JSON.stringify(b) })   // keepalive: a tap still lands if the page is leaving
       .then(function(x){ return x.json(); })
@@ -2370,13 +2382,13 @@ function setQty(itemId, bId, q, r){
   if (!r) { var it = itemsById()[itemId]; r = { id: null, item_id: itemId, unit: it ? it.unit : "each", qty: 0, build_id: bId || null, line_id: S.cab && S.cab.line_id || null, cab: bId ? cabTxt(S.cab) : "" }; S.st.today.push(r); }
   r.qty = q; later(r); render(); paintBtn();
 }
-S.load = function(force){
+S.load = function(force, keepCab){
   if (S.st && !force) return Promise.resolve(S.st);
   if (S.loading) return S.loading;
   S.loading = fetch("/api/supplies/me", { credentials: "same-origin", cache: "no-store" }).then(function(r){ return r.json(); }).then(function(j){
     S.loading = null; if (!j || !j.ok) throw new Error((j && j.error) || "Couldn't load the supplies list");
     if (S.st && S.st.today) { var keep = S.st.today.filter(function(r){ return !r.id; }); j.today = (j.today || []).concat(keep); }
-    S.st = j; S.at = Date.now(); if (S.cab === undefined || force) S.cab = j.cab || null; paintBtn(); return j;
+    S.st = j; S.at = Date.now(); if (!keepCab && (S.cab === undefined || force)) S.cab = j.cab || null; paintBtn(); return j;   // Block 388: keepCab = the step card's "Something else…" keeps that step's cab
   }, function(e){ S.loading = null; throw e; });
   return S.loading;
 };
@@ -2409,10 +2421,9 @@ function wrHtml(){
 }
 function render(){
   var box = el("sup382"); if (!box || !S.st) return;
+  if (S.view.mode === "after") return renderAfter(box);   // Block 388: the follow-up once clocked out
   var v = S.view, ids = itemsById(), bId = cabId(), h = "";
-  var eod = v.mode === "eod", logged = rowsToday().filter(function(r){ return Number(r.qty) > 0; });
-  h += '<div class="tp"><div class="h">' + (eod ? "🏁 Supplies used today?" : "🧰 Supplies used") + '</div>'
-    + (eod ? (logged.length ? "" : '<button class="big no" style="width:auto;margin:0;padding:11px 16px;font-size:1rem" data-a="none">Nothing today</button>') : '<button class="x" data-a="close">Done ✕</button>') + '</div>';
+  h += '<div class="tp"><div class="h">🧰 Supplies used</div><button class="x" data-a="close">Done ✕</button></div>';
   h += '<button class="cab" data-a="cab">Logging to <b>' + esc(cabTxt(S.cab)) + '</b> <span class="mut">· change</span></button>';
   if (S.view.pick) {
     h += '<div class="gh"><span>Which cab is this for?</span></div><button class="pk' + (!bId ? " a" : "") + '" data-a="pickcab" data-c="">Shop — no cab</button>';
@@ -2426,15 +2437,6 @@ function render(){
     var hits = (S.st.items || []).filter(function(it){ return match(it, v.q.trim()); });
     body += '<div class="gh"><span>' + hits.length + ' match' + (hits.length === 1 ? "" : "es") + '</span></div>' + hits.slice(0, 40).map(function(it){ return itemRow(it, bId); }).join("");
     if (!hits.length) body += '<div class="mut" style="padding:8px 4px">Nothing on the list matches — write it in below.</div>';
-  } else if (eod) {
-    if (logged.length) {
-      body += '<div class="gh"><span>Already logged today</span><span>cab</span></div>';
-      logged.forEach(function(r){ keyOf(r); var it = r.item_id ? ids[r.item_id] : null;
-        body += '<div class="it has"><div class="pn">' + esc(it ? it.pnum || "" : "✎") + '</div><div class="nm">' + esc(it ? it.name : r.write_in) + (it ? "" : ' <small>write-in</small>') + '</div><div class="u">' + esc(r.unit || (it && it.unit) || "") + '</div>' + stepper(r.item_id, r.build_id, r.qty, r.unit, r) + '<div class="cb">' + esc(r.build_id ? r.cab || "cab" : "shop") + '</div></div>'; });
-    }
-    var usual = (S.st.usual || []).map(function(i){ return ids[i]; }).filter(function(it){ return it && !totalFor(it.id); });
-    if (usual.length) { body += '<div class="gh"><span>' + (logged.length ? "Your usual — anything else?" : "Your usual") + '</span></div>' + usual.map(function(it){ return itemRow(it, bId); }).join(""); }
-    if (!logged.length && !usual.length) body += '<div class="mut" style="padding:8px 4px">Search above for anything you used today, or tap <b>Nothing today</b>.</div>';
   } else {
     body += '<div class="tabs">' + [["mine", "★ Mine"]].concat(GRP).map(function(t){ return '<button class="tab' + (v.tab === t[0] ? " a" : "") + '" data-a="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join("") + '</div>';
     if (v.tab === "mine") {
@@ -2451,22 +2453,16 @@ function render(){
     }
   }
   h += '<div id="sup382list">' + body + '</div>' + wrHtml() + '<div class="msg" id="sup382m"></div>';
-  if (eod) {
-    h += '<button class="big ok" data-a="save">✓ ' + (logged.length ? "Save &amp; clock out" : "Clock out — nothing used") + '</button>';
-    if (!S.eodReq) h += '<button class="lk" data-a="skip">Skip for today</button>';
-    h += '<button class="lk" data-a="back">← Back — stay clocked in</button>';
-  }
   var keepFocus = document.activeElement && document.activeElement.id === "sup382q", pos = keepFocus ? document.activeElement.selectionStart : 0;
   box.innerHTML = '<div class="sh">' + h + '</div>';
   if (keepFocus) { var qi = el("sup382q"); qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} }
-  if (S.eodMsg) { toast(S.eodMsg); }
 }
 function rowOfBtn(b){
   if (b.dataset.k) { var hit = null; rowsToday().forEach(function(r){ if (r.k === b.dataset.k) hit = r; }); return hit; }
   return rowFor(b.dataset.i, b.dataset.b || null);
 }
 function onClick(e){
-  var b = e.target.closest("[data-a]"); if (!b) { if (e.target.id === "sup382") close(null); return; }
+  var b = e.target.closest("[data-a]"); if (!b) { if (e.target.id === "sup382" && S.view.mode !== "after") close(null); return; }   // Block 388: a stray tap beside the follow-up never closes it
   var a = b.dataset.a, r;
   if (a === "inc" || a === "dec" || a === "q4" || a === "type") {
     r = rowOfBtn(b); var cur = r ? Number(r.qty) || 0 : 0, nv = cur;
@@ -2488,42 +2484,166 @@ function onClick(e){
     r = { id: null, item_id: null, write_in: txt.slice(0, 80), unit: wu, qty: Math.round(wq * 100) / 100, build_id: cabId(), line_id: S.cab && S.cab.line_id || null, cab: cabTxt(S.cab) };
     S.st.today.push(r); send(r); S.view.wi = false; S.view.q = ""; if (S.view.mode === "day") S.view.tab = "mine"; render(); paintBtn(); return;
   }
-  if (a === "fail") { close("fail"); return; }
-  if (a === "none") { finish("none"); return; }
-  if (a === "save") { finish(rowsToday().some(function(x){ return Number(x.qty) > 0; }) ? "done" : "none"); return; }
-  if (a === "skip") { finish("skip"); return; }
-  if (a === "back") { close(null); return; }
+  if (onAfter388(a, b)) return;   // Block 388: the follow-up's own buttons
 }
 function onInput(e){ if (e.target.id === "sup382q") { S.view.q = e.target.value; render(); } }
-function finish(ans){
-  var box = el("sup382"); if (box) [].forEach.call(box.querySelectorAll("button"), function(x){ x.disabled = true; });
-  toast("Saving…");
-  S.flush().then(function(){ close(ans); }, function(){ close(ans); });
-}
+document.addEventListener("keydown", function(e){ if (e.key === "Enter" && e.target && e.target.id === "n388in") { e.preventDefault(); var g = e.target.parentNode.querySelector('[data-a="n-go"]'); if (g) g.click(); } });   // Fable audit: the keyboard's Enter / Go saves the typed amount
 function close(ans){
   var box = el("sup382"); if (box) box.remove();
   document.documentElement.style.overflow = S.ovf || "";
-  var cb = S.done; S.done = null; S.eodMsg = ""; if (cb) cb(ans);
   paintBtn();
 }
+// ── Block 388 (Daniel 11/30) ─────────────────────────────────────────────────────────────────────────────────────────
+// End of day clocks out on the first tap; THEN this follow-up asks about supplies. Built for someone who is not
+// comfortable with phones: one big green "You're clocked out" line first, then their own recent items as big buttons
+// (names only — never a guessed amount), one tap → "How many?" with big number buttons → saved at once. "I didn't use
+// anything" is a small link at the bottom. Walking away is fine (they are already out; taps already saved).
+var shared388 = function(){ return /(^|; )sb_shared_ui=1/.test(document.cookie || ""); };
+function outHead(){ var at = S.aft && S.aft.at ? S.aft.at : "", nm = S.aft && S.aft.name ? S.aft.name : ""; return '<div class="out388">✅ ' + (nm ? esc(nm) + ', you’re' : 'You’re') + ' clocked out' + (at ? ' — ' + esc(at) : '') + '<small>Your time is saved.</small></div>'; }
+function recent388(){ var ids = itemsById(); return ((S.st && (S.st.recent || S.st.usual)) || []).map(function(i){ return ids[i]; }).filter(Boolean); }
+function short388(it){ var n = String(it.name || ""); return n.length > 64 ? n.slice(0, 62) + "…" : n; }
+function chip388(it, bId, act, total){
+  var on = total > 0, pk = S.view.pk === it.id;
+  return '<button class="ch' + (on ? " on" : "") + (pk ? " pick" : "") + '" data-a="' + act + '" data-i="' + it.id + '"><b>' + (on ? "✓ " + esc(nq(total)) + " " + esc(it.unit) + " logged" : esc(it.pnum || "")) + '</b>' + esc(short388(it)) + '</button>'
+    + (pk ? nums388(it, total) : "");
+}
+function nums388(it, total){
+  var h = '<div class="n388"><div class="t">How many ' + (total > 0 ? "MORE " : "") + esc(short388(it)) + '? <span class="mut" style="font-weight:600">(' + esc(it.unit) + ')</span></div>';
+  if (S.view.oth) h += '<div><input id="n388in" type="number" inputmode="decimal" min="0" step="any" placeholder="0"><button class="go" data-a="n-go">Save</button></div>';
+  else h += '<div class="ns">' + [1, 2, 3, 4, 5, 6, 8, 10, 12].map(function(n){ return '<button data-a="n-add" data-n="' + n + '">' + n + '</button>'; }).join("") + '<button class="o" data-a="n-oth">Other</button></div>';
+  if (total > 0) h += '<button class="l388" data-a="n-zero" style="color:#ff6b6b">Remove it — I didn’t use it</button>';
+  return h + '<button class="l388" data-a="n-x" style="color:#8e8e93">Cancel</button></div>';
+}
+// add n to today's amount for this item on this cab (taps add up; "Remove" sets 0) — saved right away
+function add388(itemId, bId, n, src, zero){
+  var r = rowFor(itemId, bId), cur = r ? Number(r.qty) || 0 : 0, it = itemsById()[itemId];
+  if (!r) { r = { id: null, item_id: itemId, unit: it ? it.unit : "each", qty: 0, build_id: bId || null, line_id: S.cab && S.cab.line_id || null, cab: bId ? cabTxt(S.cab) : "" }; S.st.today.push(r); }
+  r.src = src; r.qty = zero ? 0 : Math.min(9999, Math.round((cur + (Number(n) || 0)) * 100) / 100);
+  send(r); paintBtn(); return r;
+}
+function renderAfter(box){
+  if (!(S.st.on && S.st.eligible)) { box.innerHTML = '<div class="sh">' + outHead() + '<button class="big no" data-a="donea">Close</button></div>'; return; }
+  var v = S.view, bId = cabId(), ids = itemsById(), h = outHead();
+  var logged = rowsToday().filter(function(r){ return Number(r.qty) > 0; });
+  h += '<div class="h" style="margin:16px 0 2px">Did you use any supplies today?</div><div class="mut" style="margin-bottom:8px">Tap what you used — it saves right away.</div>';
+  h += '<button class="cab" data-a="cab">Counts for <b>' + esc(cabTxt(S.cab)) + '</b> <span class="mut">· change</span></button>';
+  if (v.pick) { box.innerHTML = '<div class="sh">' + outHead() + '<div class="gh"><span>Which cab was it for?</span></div><button class="pk' + (!bId ? " a" : "") + '" data-a="pickcab" data-c="">Shop — no cab</button>'
+      + (S.cabs || []).map(function(c){ return '<button class="pk' + (bId === c.id ? " a" : "") + '" data-a="pickcab" data-c="' + c.id + '">' + esc(c.label) + ' <span class="mut">· ' + esc(c.where || "") + '</span></button>'; }).join("")
+      + (S.cabs ? "" : '<div class="mut" style="margin-top:8px">Loading cabs…</div>') + '<button class="lk" data-a="pickback">← Back</button></div>'; return; }
+  var rec = recent388(), shown = {};
+  if (rec.length) {
+    h += '<div class="gh"><span>' + (S.st.recent_mine ? "Your recent items" : "Used most in your department") + '</span></div><div class="c388">';
+    rec.forEach(function(it){ shown[it.id] = 1; h += chip388(it, bId, "c-pick", totalFor(it.id)); });
+    h += '</div>';
+  }
+  var other = logged.filter(function(r){ return !(r.item_id && shown[r.item_id]); });
+  if (other.length) {
+    h += '<div class="gh"><span>Also logged today</span></div>';
+    other.forEach(function(r){ var it = r.item_id ? ids[r.item_id] : null; h += '<div class="it has"><div class="nm">✓ ' + esc(it ? it.name : r.write_in) + '</div><div class="u">' + esc(nq(r.qty) + " " + (r.unit || (it && it.unit) || "")) + '</div></div>'; });
+  }
+  if (v.find) {
+    h += '<input class="srch" id="sup382q" placeholder="🔍 Type part of the name — “320”, “disc”, “tape”…" value="' + esc(v.q) + '" autocomplete="off">';
+    if (v.q.trim()) { var hits = (S.st.items || []).filter(function(it){ return !shown[it.id] && match(it, v.q.trim()); }).slice(0, 30), top = rec.filter(function(it){ return match(it, v.q.trim()); }).length;   // Fable audit: one button per item — a match already among the recent buttons isn't drawn twice
+      if (!hits.length && top) h += '<div class="mut" style="padding:8px 4px">That one is in your buttons above.</div>';
+      h += '<div class="c388">' + hits.map(function(it){ return chip388(it, bId, "c-pick", totalFor(it.id)); }).join("") + '</div>';
+      if (!hits.length && !top) h += '<div class="mut" style="padding:8px 4px">Nothing on the list matches — write it in below.</div>'; }
+    h += wrHtml();
+  } else h += '<button class="l388" data-a="a-find">🔍 Something else? Find it on the list</button>';
+  h += '<div class="msg" id="sup382m"></div>';
+  if (logged.length) h += '<button class="big ok" data-a="donea">✓ Done</button>';
+  else h += '<button class="lk" data-a="nonea" style="margin-top:18px">I didn’t use anything — close</button>';
+  var keepFocus = document.activeElement && document.activeElement.id === "sup382q", pos = keepFocus ? document.activeElement.selectionStart : 0;
+  box.innerHTML = '<div class="sh">' + h + '</div>';
+  if (keepFocus) { var qi = el("sup382q"); qi.focus(); try { qi.setSelectionRange(pos, pos); } catch (e) {} }
+  if (v.oth) { var ni = el("n388in"); if (ni) ni.focus(); }
+}
+function leave388(){   // the follow-up is finished: a shared tablet goes back to sign-in; a phone just shows its page
+  S.flush().then(function(){}, function(){}).then(function(){ close(null); if (shared388()) location.replace("/logout"); });
+}
+function onAfter388(a, b){
+  if (a === "c-pick") { S.view.pk = S.view.pk === b.dataset.i ? null : b.dataset.i; S.view.oth = false; render(); return true; }
+  if (a === "n-add" || a === "n-go" || a === "n-zero") {
+    var n = a === "n-add" ? Number(b.dataset.n) : a === "n-go" ? Number(String((el("n388in") || {}).value || "").replace(",", ".")) : 0;
+    if (a === "n-go" && !(n > 0)) { toast("Type how many (more than 0)"); return true; }
+    var it = itemsById()[S.view.pk]; if (!it) return true;
+    add388(it.id, cabId(), n, "after", a === "n-zero");
+    S.view.pk = null; S.view.oth = false; render(); toast(a === "n-zero" ? "Removed." : "✓ Saved — " + nq(totalFor(it.id)) + " " + it.unit + " " + short388(it));
+    return true;
+  }
+  if (a === "n-oth") { S.view.oth = true; render(); return true; }
+  if (a === "n-x") { S.view.pk = null; S.view.oth = false; render(); return true; }
+  if (a === "a-find") { S.view.find = true; render(); var q = el("sup382q"); if (q) q.focus(); return true; }
+  if (a === "donea") { leave388(); return true; }
+  if (a === "nonea") {
+    try { fetch("/api/supplies/answer", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", keepalive: true, body: JSON.stringify({ ans: "none" }) }); } catch (e) {}
+    leave388(); return true;
+  }
+  return false;
+}
+// Fable audit: a phone left with the follow-up up (pocketed, opened again the next morning) must not log today's supplies
+// under "you're clocked out 4:02 PM" or sit in front of CLOCK IN — coming back to it after 15 minutes just closes it.
+document.addEventListener("visibilitychange", function(){ if (!document.hidden && S.aft && S.aft.t0 && Date.now() - S.aft.t0 > 900000 && el("sup382") && S.view && S.view.mode === "after") close(null); });
+S.after = function(o){
+  S.aft = o || {}; S.aft.t0 = Date.now(); S.cab = undefined;
+  // a shared tablet: the next person may walk up — untouched for 45 s, the follow-up closes itself and the tablet goes back to sign-in
+  if (shared388()) { var arm = function(){ if (S.aft.tm) clearTimeout(S.aft.tm); S.aft.tm = setTimeout(function(){ if (el("sup382") && S.view && S.view.mode === "after") leave388(); }, 45000); };
+    arm(); document.addEventListener("pointerdown", arm, true); document.addEventListener("keydown", arm, true); }
+  return S.open("after");
+};
+// ── the step-Done card (Production line screen + Body cab page): "Used any supplies on this step?" — optional, small,
+// pinned to the bottom, never in the way: No closes it, it closes itself after 40 s untouched, taps save to THAT cab.
+function stepClose(){ var c = el("sup388s"); if (c) c.remove(); if (S.sk && S.sk.tm) clearTimeout(S.sk.tm); S.sk = null; }
+function stepArm(){ if (!S.sk) return; if (S.sk.tm) clearTimeout(S.sk.tm); S.sk.tm = setTimeout(stepClose, 40000); }
+function stepPaint(){
+  if (!S.sk || !S.st) return; css(); var c = el("sup388s");   // Fable audit: css() every paint — the floor's in-place redraw wipes the stylesheet with the page
+  if (!c) { c = document.createElement("div"); c.id = "sup388s"; c.className = "s388"; c.addEventListener("click", stepClick); c.addEventListener("pointerdown", stepArm); document.body.appendChild(c); }
+  var k = el("k384"); c.style.bottom = (k && k.style.display !== "none" && k.offsetHeight ? k.offsetHeight + 8 : 8) + "px";   // sit ABOVE the pinned Lunch / End of day bar (Block 384), never over it
+  if (S.sk.done) { c.innerHTML = '<div class="ok3">✓ ' + esc(S.sk.done) + '</div>'; return; }
+  var bId = S.sk.build_id, rec = recent388().slice(0, 6);
+  var h = '<div class="hd"><span>🧰 Used any supplies on this step?</span><button class="x" data-a="s-no">No ✕</button></div><div class="c388">';
+  rec.forEach(function(it){ var r = rowFor(it.id, bId); h += chip388(it, bId, "s-pick", r ? Number(r.qty) || 0 : 0); });
+  h += '</div><button class="l388" data-a="s-more">🔍 Something else…</button>';
+  c.innerHTML = h;
+}
+function stepClick(e){
+  var b = e.target.closest("[data-a]"); if (!b) return; var a = b.dataset.a; stepArm();
+  if (a === "s-no") { stepClose(); return; }
+  if (a === "s-more") { var bid = S.sk.build_id, lab = S.sk.label || ""; stepClose(); S.cab = { id: bid, label: lab || "this cab", line_id: S.cab && S.cab.line_id || null }; S.open("day", { keepCab: true }); return; }
+  if (a === "s-pick") { S.view.pk = S.view.pk === b.dataset.i ? null : b.dataset.i; S.view.oth = false; stepPaint(); return; }
+  if (a === "n-oth") { S.view.oth = true; stepPaint(); var ni = el("n388in"); if (ni) ni.focus(); return; }
+  if (a === "n-x") { S.view.pk = null; S.view.oth = false; stepPaint(); return; }
+  if (a === "n-add" || a === "n-go" || a === "n-zero") {
+    var n = a === "n-add" ? Number(b.dataset.n) : a === "n-go" ? Number(String((el("n388in") || {}).value || "").replace(",", ".")) : 0;
+    if (a === "n-go" && !(n > 0)) return;
+    var it = itemsById()[S.view.pk]; if (!it) return;
+    var r = add388(it.id, S.sk.build_id, n, "step", a === "n-zero"); S.view.pk = null; S.view.oth = false;
+    S.sk.done = a === "n-zero" ? "Removed" : "Saved — " + nq(r.qty) + " " + it.unit + " " + short388(it) + (S.sk.label ? " on " + S.sk.label : "");
+    stepPaint(); clearTimeout(S.sk.tm); S.sk.tm = setTimeout(stepClose, 2600);
+  }
+}
+S.step = function(o){
+  if (!o || !o.build_id) return;
+  css(); if (!S.view) S.view = { mode: "day", tab: "mine", q: "" }; S.view.pk = null; S.view.oth = false;
+  var go = function(){ if (!(S.st && S.st.on && S.st.eligible) || !recent388().length) return; S.sk = { build_id: o.build_id, label: o.label || "" }; stepPaint(); stepArm(); };
+  var stale = !S.st || S.st.day !== new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10) || Date.now() - (S.at || 0) > 600000;
+  (stale ? S.load(true) : Promise.resolve()).then(go, function(){});
+};
+document.addEventListener("quiet357", function(){ if (S.sk) stepPaint(); });   // the floor's in-place redraw clears the page — put the card back
 S.open = function(mode, opt){
   css(); opt = opt || {};
   var old = el("sup382"); if (old) old.remove();
   var st292 = el("stay292"); if (st292) { try { st292.click(); } catch (e) {} }   // shared tablet: opening the sheet cancels the "back to sign-in" countdown
-  var box = document.createElement("div"); box.id = "sup382"; box.className = "s382"; box.innerHTML = '<div class="sh"><div class="mut">Loading…</div></div>';
+  var box = document.createElement("div"); box.id = "sup382"; box.className = "s382"; box.innerHTML = '<div class="sh">' + (mode === "after" ? outHead() : "") + '<div class="mut" style="margin-top:10px">Loading…</div></div>';   // Block 388: "clocked out" shows before anything loads
   document.body.appendChild(box); S.ovf = document.documentElement.style.overflow; document.documentElement.style.overflow = "hidden";
   box.addEventListener("click", onClick); box.addEventListener("input", onInput);
-  S.view = { mode: mode || "day", tab: "mine", q: "", wi: false, pick: false };
+  S.view = { mode: mode || "day", tab: "mine", q: "", wi: false, pick: false, pk: null, oth: false, find: false };
   if (S.st) { try { render(); } catch (e) {} }   // draw at once from what the page already loaded; the fresh copy follows
-  // a fresh copy at End of day, and whenever what the page holds is from another day or over 10 minutes old (a tablet left on Home)
-  var fresh = mode === "eod" || !S.st || S.st.day !== new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10) || Date.now() - (S.at || 0) > 600000;
-  return (fresh && S.st ? S.flush() : Promise.resolve()).then(function(){ return S.load(fresh); }).then(function(){ if (S.view.mode === "day" && !(S.st.usual || []).length && !rowsToday().length) S.view.tab = "abrasives"; render(); }, function(e){
-    // the list could not load: say so. At End of day the clock-out must still be possible — "Clock out anyway" (recorded), never a dead end.
-    box.innerHTML = '<div class="sh"><div class="h">Supplies</div><div class="msg">' + esc(e.message || "Couldn't load the supplies list") + '</div>'
-      + (mode === "eod" ? '<button class="big ok" data-a="fail">Clock out anyway</button><button class="lk" data-a="back">\u2190 Back \u2014 stay clocked in</button>' : '<button class="big no" data-a="close">Close</button>') + '</div>'; });
-};
-S.eod = function(o){
-  return new Promise(function(res){ S.eodReq = Boolean(o && o.required); S.eodMsg = o && o.again ? (o.error || "") : ""; S.done = res; S.open("eod"); });
+  // a fresh copy once clocked out, and whenever what the page holds is from another day or over 10 minutes old (a tablet left on Home)
+  var fresh = mode === "after" || !S.st || S.st.day !== new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10) || Date.now() - (S.at || 0) > 600000;
+  return (fresh && S.st ? S.flush() : Promise.resolve()).then(function(){ return S.load(fresh, Boolean(opt.keepCab)); }).then(function(){ if (S.view.mode === "day" && !(S.st.usual || []).length && !rowsToday().length) S.view.tab = "abrasives"; render(); }, function(e){
+    // the list could not load: say so. Once clocked out the punch is already saved — the screen still says so plainly.
+    box.innerHTML = '<div class="sh">' + (mode === "after" ? outHead() : '<div class="h">Supplies</div>') + '<div class="msg">' + esc(e.message || "Couldn't load the supplies list") + '</div>'
+      + '<button class="big no" data-a="' + (mode === "after" ? "donea" : "close") + '">Close</button></div>'; });
 };
 function boot(){ if (el("sup382btn")) setTimeout(function(){ S.load().catch(function(){}); }, 700); }
 document.addEventListener("quiet357", function(){ paintBtn(); });   // an in-place redraw brings a fresh (hidden) button — show it again
@@ -2538,8 +2658,9 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
 `;
 const SUP_VER382 = crypto.createHash("md5").update(SUP_JS382).digest("hex").slice(0, 10);
 const netJs = `
-  // Block 382: a clock-out answered { sup382 } opens the supplies screen (loading it if this page hasn't yet), then resends with the answer
-  function supAsk382(o){ return new Promise(function(res){ function go(){ try { window.SUP382.eod(o).then(res, function(){ res(null); }); } catch (e) { res(null); } } if (window.SUP382) return go(); var s = document.createElement("script"); s.src = "/sup382.js"; s.onload = go; s.onerror = function(){ res(null); }; document.head.appendChild(s); }); }
+  // Block 388: End of day is saved on the FIRST tap; an answer carrying sup388 leaves a note for the next screen
+  // (this page, after its redraw, or the page it moves to) to show the supplies follow-up — the head script's sup388kick.
+  function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); } catch (e) {} }
   function mark372(){ try { sessionStorage.setItem("in372", String(Date.now())); } catch (e) {} }
   function lock372(root){ try {
     var t = Number(sessionStorage.getItem("in372") || 0); if (!t || Date.now() - t > 20000) return;
@@ -2564,12 +2685,7 @@ const netJs = `
           return { ok: false, kept372: true, error: "Still clocked in — nothing changed." };
         }
         if (o372 && o372.ok && url === "/api/clock/in") mark372();
-        // Block 382: End of day asks "supplies used today?" once — the answer rides the resend
-        if (o372 && o372.sup382 && url === "/api/clock/out") {
-          const a382 = await supAsk382(o372);
-          if (!a382) return { ok: false, kept382: true, error: "Still clocked in \u2014 nothing changed." };
-          payload = Object.assign({}, payload, { sup382: a382 }); i = -1; continue;
-        }
+        if (o372 && o372.ok && url === "/api/clock/out") supAfter388(o372);   // Block 388: clocked out — the supplies follow-up shows on the next screen
         return o372;
       } catch (e) {
         if (i >= delays.length)
@@ -2819,6 +2935,24 @@ const style = `<style>
       if (!document.hidden && Date.now() - last214 > 120000) location.replace("/logout");
     }, 10000);
   }
+  // Block 388 (Daniel 11/30): End of day clocks out on the FIRST tap; the screen that comes up next shows the supplies
+  // follow-up ("You're clocked out — did you use any supplies today?"). The clock-out left a note (sup388) in this tab;
+  // it is used once, within 3 minutes, and a sign-in / sign-out screen throws it away so the next person on a shared
+  // tablet never inherits it. sup388step = the small "used any supplies on this step?" card after a step is tapped done.
+  var sup388js = function(go){ if (window.SUP382 && window.SUP382.after) return go(); var s = document.createElement("script"); s.src = "/sup382.js"; s.onload = function(){ if (window.SUP382 && window.SUP382.after) go(); }; document.head.appendChild(s); };
+  window.sup388kick = function(){ try {
+    var v = sessionStorage.getItem("sup388"); if (!v) return; sessionStorage.removeItem("sup388");
+    var o = JSON.parse(v); if (!o || !(Date.now() - (o.t || 0) < 180000)) return;
+    var st = document.getElementById("stay292"); if (st) st.click();   // Fable audit: stop the shared tablet's 4-second back-to-sign-in countdown NOW (the script may take longer than that to arrive on slow Wi-Fi)
+    sup388js(function(){ window.SUP382.after(o); });
+  } catch (e) {} };
+  var step388 = function(){ try {   // Fable audit: a step tap that ended in a full reload left this — ask on the reloaded page (once, 20 s life)
+    var v = sessionStorage.getItem("sup388s"); if (!v) return; sessionStorage.removeItem("sup388s");
+    var o = JSON.parse(v); if (o && o.build_id && Date.now() - (o.t || 0) < 20000) window.sup388step(o);
+  } catch (e) {} };
+  window.sup388step = function(o){ try { sup388js(function(){ window.SUP382.step(o); }); } catch (e) {} };
+  if (["/login", "/", "/change-pin", "/logout", "/tv"].indexOf(location.pathname) !== -1) { try { sessionStorage.removeItem("sup388"); sessionStorage.removeItem("sup388s"); } catch (e) {} }
+  else { var k388 = function(){ setTimeout(function(){ window.sup388kick(); step388(); }, 60); }; if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", k388); else k388(); }
   var skip = ["/tv","/login","/","/change-pin","/inbox","/h"];
   if (skip.indexOf(location.pathname) !== -1) return;
   var bell357 = function(){   // Block 357: named so a quiet refresh can redraw the bell + gear (+ the push ask) exactly as a full load does
@@ -3673,23 +3807,47 @@ const cabPage = (emp, build, tasks, lineName, notes = [], tphotos = [], otherLin
     }
     btn.disabled = true; btn.textContent = "Saving…"; m.textContent = "";
     for (const f of files) {
-      let blob; try { blob = await toJpeg(f, "progress"); } catch (e317) { m.textContent = e317.message; btn.disabled = false; btn.textContent = "Save & clock out"; return; }   // Block 317
+      let blob; try { blob = await toJpeg(f, "progress"); } catch (e317) { m.textContent = e317.message; btn.disabled = false; btn.textContent = PROG209.out ? "Save & finish" : "Save & clock out"; return; }   // Block 317
       const up = await sbUpload("/api/photo/upload?build_id=${build.id}&kind=progress", blob.blob || blob, (blob.type || "image/jpeg"), (t) => { m.textContent = t; });
-      if (!up.ok) { m.textContent = up.error || "Photo didn't make it — try again"; btn.disabled = false; btn.textContent = "Save & clock out"; return; }
+      if (!up.ok) { m.textContent = up.error || "Photo didn't make it — try again"; btn.disabled = false; btn.textContent = PROG209.out ? "Save & finish" : "Save & clock out"; return; }
     }
     if (note) {
       const nr = await sbPost("/api/build/prognote", { build_id: "${build.id}", note: note }, (t) => { m.textContent = t; });
-      if (!nr.ok) { m.textContent = nr.error || "Note didn't save — try again"; btn.disabled = false; btn.textContent = "Save & clock out"; return; }
+      if (!nr.ok) { m.textContent = nr.error || "Note didn't save — try again"; btn.disabled = false; btn.textContent = PROG209.out ? "Save & finish" : "Save & clock out"; return; }
     }
     PROG209.done = true; PROG209.have = true;
+    if (PROG209.out) return home388();   // Block 388b: already clocked out — on to Home (the supplies follow-up shows there)
     quickOut198("End of day", window.__eodBtn209 || btn);
   }
   function progSkip209() {
     PROG209.done = true;
+    if (PROG209.out) return home388();   // Block 388b
     quickOut198("End of day", window.__eodBtn209);
   }
+  // Block 388b (Daniel 11/30 10:18 "yes"): End of day on the line screen SAVES THE PUNCH FIRST, then asks for the day's
+  // progress photos — tap End of day and walk away = clocked out (the photo ask used to sit in front of the punch, the
+  // same trap as the supplies screen). The ask comes up full-screen under a big "you're clocked out" line. The one
+  // exception: the REQUIRED switch ON with nothing on the cab today — the photo still comes first (the server refuses the punch).
+  function home388() { try { var v = sessionStorage.getItem("sup388"); if (v) { var o = JSON.parse(v); o.t = Date.now(); sessionStorage.setItem("sup388", JSON.stringify(o)); } } catch (e) {} location.href = "/home"; }
+  function afterOut388() {
+    PROG209.out = true; PROG209.t0 = Date.now();
+    var p = document.getElementById("prog209"); if (!p) return home388();
+    var now = new Date(), hh = now.getHours() % 12 || 12, mm = String(now.getMinutes()).padStart(2, "0"), ap = now.getHours() >= 12 ? "PM" : "AM";
+    var o = document.createElement("div"); o.id = "out388p";
+    o.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;z-index:8000;background:rgba(0,0,0,.9);overflow-y:auto;padding:14px 10px 40px";
+    var h = document.createElement("div");
+    h.style.cssText = "max-width:560px;margin:0 auto 12px;background:#1d5a2d;border-radius:14px;padding:16px;text-align:center;font-size:1.5rem;font-weight:900;color:#fff;line-height:1.25";
+    h.innerHTML = "&#9989; ${String(emp.first_name || "").replace(/[^A-Za-z .-]/g, "")}, you&rsquo;re clocked out &mdash; " + hh + ":" + mm + " " + ap + '<div style="font-size:.95rem;font-weight:600;opacity:.9;margin-top:4px">Your time is saved.</div>';
+    o.appendChild(h); o.appendChild(p); document.body.appendChild(o);
+    p.hidden = false; var t = p.querySelector("b"); if (t) t.innerHTML = "&#128247; Before you go &mdash; add today&rsquo;s progress photos or a note?";
+    var sv = p.querySelector('button[onclick^="progGo209"]'); if (sv) sv.textContent = "Save & finish";
+    var sk = p.querySelector('a[onclick^="progSkip209"]'); if (sk) sk.textContent = "No photos today \u2014 I\u2019m done";
+    window.scrollTo(0, 0);
+  }
+  document.addEventListener("visibilitychange", function(){ if (!document.hidden && PROG209.out && Date.now() - PROG209.t0 > 900000) location.href = "/home"; });   // a phone opened again much later: no stale screen
   async function quickOut198(reason, btn) {
-    if (reason === "End of day" && PROG209.ask && !PROG209.done) {
+    const first388 = reason === "End of day" && PROG209.ask && !PROG209.done && !(PROG209.mandatory && !PROG209.have);   // Block 388b: punch first, photos after
+    if (reason === "End of day" && PROG209.ask && !PROG209.done && !first388) {
       const p209 = document.getElementById("prog209");
       if (p209) { window.__eodBtn209 = btn; p209.hidden = false; p209.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     }
@@ -3707,6 +3865,7 @@ const cabPage = (emp, build, tasks, lineName, notes = [], tphotos = [], otherLin
           (m) => { err.textContent = m; });
       } else { err.textContent = "Still clocked in — tap " + reason + " again when you're ready."; btn.disabled = false; btn.textContent = keep198; return; }   // Block 315: Cancel never leaves a silent screen
     }
+    if (out.ok && first388) { btn.textContent = keep198; return afterOut388(); }   // Block 388b: clocked out — now the photo ask
     if (out.ok) return location.href = "/home";
     err.textContent = out.error || "Something went wrong";
     btn.disabled = false; btn.textContent = keep198;
@@ -3744,10 +3903,15 @@ const cabPage = (emp, build, tasks, lineName, notes = [], tphotos = [], otherLin
     if (b && !b.disabled) {
       b.disabled = true;   // no double-taps while a retry is in flight
       const err = document.getElementById("err");
+      const to388 = next[b.dataset.state];
       const out = await sbPost("/api/task/state",
-        { task_id: b.dataset.id, to: next[b.dataset.state], claimed_at: new Date().toISOString(), build_id: "${build.id}" },   // Block 369: the cab id rides along (speed hint for the last-step lock)
+        { task_id: b.dataset.id, to: to388, claimed_at: new Date().toISOString(), build_id: "${build.id}" },   // Block 369: the cab id rides along (speed hint for the last-step lock)
         (m) => { err.textContent = m; });
-      if (out.ok) return quiet357();   // Block 357: the floor's most-tapped button — same screen, drawn in place
+      if (out.ok) { const q388 = await quiet357();   // Block 357: the floor's most-tapped button — same screen, drawn in place
+        if (to388 === "complete" && window.sup388step) { const s388 = { build_id: "${build.id}", label: "ORDER ${String(build.order_number || "").replace(/[^A-Za-z0-9.-]/g, "")}" };   // Block 388: "used any supplies on this step?" — optional, after the redraw
+          if (q388 === false) { try { sessionStorage.setItem("sup388s", JSON.stringify(Object.assign({ t: Date.now() }, s388))); } catch (e388) {} }   // Fable audit: the redraw fell back to a full reload — the reloaded page asks
+          else window.sup388step(s388); }
+        return q388; }
       if (out.locked369) { b.disabled = false; var c369 = document.getElementById("crew369"); if (!c369 || (out.bypass_ok && !c369.querySelector("button"))) await quiet357(); var e369 = document.getElementById("err"); if (e369) e369.textContent = out.error; c369 = document.getElementById("crew369"); if (c369) c369.scrollIntoView({ behavior: "smooth", block: "center" }); return; }   // Block 369: the last-step lock — the yellow box explains it (Fable: no redraw — it wiped the message and undid the scroll; a stale page without the box — or without the red bypass box the answer now offers — redraws FIRST, then the message is written; Opus 11/11)
       // Block 159 (owner-rep F1): the soft cap's nudge. OK starts it anyway
       // (the server logs the override for the manager); Cancel leaves it be.
@@ -4015,7 +4179,7 @@ const prepBox366 = (b, canPrep, clockedIn, open) => {
 // background and only the named region is swapped — no navigation, so a
 // Sign out tap a second later is never swallowed. Any failure → plain reload
 // (the pre-292 behavior), never a stuck screen.
-const swapIn292Script = () => `function supAsk382(o){ return new Promise(function(res){ function go(){ try { window.SUP382.eod(o).then(res, function(){ res(null); }); } catch (e) { res(null); } } if (window.SUP382) return go(); var s = document.createElement("script"); s.src = "/sup382.js"; s.onload = go; s.onerror = function(){ res(null); }; document.head.appendChild(s); }); }   // Block 382 (the Body/Build home card has no netJs)
+const swapIn292Script = () => `function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); } catch (e) {} }   // Block 388 (the Body/Build home card has no netJs)
 function swapIn292(sel, what, autoOut, html373){
     var el = document.querySelector(sel);
     try { var now = new Date(); var hh = now.getHours() % 12 || 12, mm = String(now.getMinutes()).padStart(2, "0"), ap = now.getHours() >= 12 ? "PM" : "AM";
@@ -4040,6 +4204,7 @@ function swapIn292(sel, what, autoOut, html373){
         a.appendChild(line); tick();
         var tm = setInterval(function(){ left--; if (left <= 0) { clearInterval(tm); location.replace("/logout"); return; } tick(); }, 1000);
       } else if (a) setTimeout(function(){ a.remove(); }, 4000);
+      if (typeof window.sup388kick === "function") window.sup388kick();   // Block 388: just clocked out → the supplies follow-up (it cancels the back-to-sign-in countdown)
     }).catch(function(){ location.reload(); }); }
   function mark372(){ try { sessionStorage.setItem("in372", String(Date.now())); } catch (e) {} }
   function lock372(root){ try {
@@ -4286,8 +4451,7 @@ const whPageScript328 = (ah) => `${netJs}
         body: JSON.stringify({ ...payload, claimed_at: new Date().toISOString() }), signal: ctl304 ? ctl304.signal : undefined });
       if (tm304) clearTimeout(tm304);
       const out = await r.json();
-      // Block 382: End of day asks "supplies used today?" once, then resends with the answer
-      if (out.sup382 && url === "/api/clock/out") { if (tm304) clearTimeout(tm304); if (btn) btn.disabled = false; const a382 = await supAsk382(out); if (!a382) { showErr97(btn, "Still clocked in \u2014 nothing changed."); return; } return post(url, Object.assign({}, payload, { sup382: a382 }), btn); }
+      if (url === "/api/clock/out") supAfter388(out);   // Block 388: clocked out — a Warehouse helper's supplies follow-up shows after the redraw
       // Block 372: a clock-out right after a clock-in asks first
       if (out.guard372 && !payload.confirm372) { if (btn) btn.disabled = false; if (window.confirm(out.error)) return post(url, Object.assign({}, payload, { confirm372: true }), btn); showErr97(btn, "Still clocked in — nothing changed."); return; }
       if (out.ok) {
@@ -5115,7 +5279,7 @@ const watcherPage = (emp, clk = null, mt290 = null, insp308 = [], body326 = null
     b.disabled = true;
     try { const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...p, card373: true, claimed_at: new Date().toISOString() }) });   // Block 373: ask for the fresh card in the answer
       const o = await r.json();
-      if (o.sup382 && u.indexOf("/out") > -1) { b.disabled = false; const a382 = await supAsk382(o); if (!a382) { document.getElementById("werr").textContent = "Still clocked in \u2014 nothing changed."; return; } return wclk(u, Object.assign({}, p, { sup382: a382 }), b); }   // Block 382
+      if (u.indexOf("/out") > -1) supAfter388(o);   // Block 388: clocked out — the supplies follow-up shows after the redraw
       if (o.guard372 && !p.confirm372) { b.disabled = false; if (window.confirm(o.error)) return wclk(u, Object.assign({}, p, { confirm372: true }), b); document.getElementById("werr").textContent = "Still clocked in — nothing changed."; return; }   // Block 372
       if (o.ok && u.indexOf("/in") > -1) mark372();   // Block 372: the out buttons wait 3 s
       if (o.ok) return swapIn292("#clkcard292", u.indexOf("/in") > -1 ? "Clocked IN" : "Clocked OUT" + (p && p.reason ? " \u2014 " + String(p.reason).toUpperCase() : ""), true, o.card373);   // Block 373: the answer carries the new card — no second trip   // Block 292: tablet returns to sign-in by itself (phones: no)
@@ -5229,8 +5393,9 @@ const calPanel377 = (days) => `<div class="lane" id="cal377" style="border-color
 // ("+ Supplies used" on their Home screen) and at End of day (the clock-out asks once — the 372 guard pattern, so EVERY
 // clock-out screen gets it). Each line carries the person's department + the cab they're on. Kailey (accounting
 // manager) + admins keep the list (units by dropdown, never deleted — retired) and pull the report by period /
-// department / product / cab for QuickBooks. Quantities only. Switches: supplies_log (ON at launch) · supplies_required
-// (OFF at launch = skippable; ON = log or "Nothing today" before the clock-out goes through).
+// department / product / cab for QuickBooks. Quantities only. Switch: supplies_log (ON at launch).
+// Block 388 (Daniel 11/30): End of day now clocks out FIRST and asks afterwards; supplies_required is retired; Warehouse
+// logs only on a day they help Production / Build / Body; "used any supplies on this step?" after a step is tapped done.
 const SUP_DEPTS382 = ["Production", "Body Shop", "Build", "Warehouse"];
 const SUP_UNITS382 = ["each", "sheet", "pair", "ft", "oz", "roll", "can", "tube", "kit", "box", "gal", "qt"];
 const SUP_GRPS382 = [["abrasives", "Abrasives"], ["liquids", "Liquids"], ["masking", "Masking"], ["misc", "Misc"]];
@@ -5240,18 +5405,35 @@ const supQ382 = (q) => String(Math.round((Number(q) || 0) * 100) / 100);
 async function supCfg382() {   // feature_toggle is in the 60 s read memory — near free
   const rows = await db(`feature_toggle?select=key,enabled&key=in.(supplies_log,supplies_required)`).catch(() => []);
   const on = (k) => Boolean((rows || []).find((r) => r.key === k && r.enabled === true));
-  return { on: on("supplies_log"), required: on("supplies_required") };
+  return { on: on("supplies_log"), required: false };   // Block 388: the REQUIRED switch is retired (Daniel 11/30) — End of day never holds anyone on the clock
+}
+// Block 388 (Daniel 11/30: "retire it from warehouse. UNLESS eric logs into a different department such as body to help on a task"):
+// who is asked / may log supplies, and which department a line counts for. Production, Body Shop and Build always (their own
+// department). Warehouse only on a day they punched onto a production line, Build or Body — the line counts for THAT department.
+const AREA388 = (lineId) => { const n = Number(lineId); return [1, 2, 3, 4, FIX_LINE_ID].includes(n) ? "Production" : n === 12 ? "Build" : n === BODY_LINE_ID ? "Body Shop" : null; };
+const SUP_OWN388 = ["Production", "Body Shop", "Build"];
+const supInsQ388 = (empId) => `clock_event?select=line_id,claimed_at&voided=is.false&employee_id=eq.${empId}&kind=eq.clock_in&claimed_at=gte.${new Date(phxDayStart(phxDate(Date.now()))).toISOString()}&order=claimed_at.desc&limit=50`;
+function supWho388(me, insToday) {
+  if (!me) return { ok: false, dept: null };
+  if (SUP_OWN388.includes(me.department)) return { ok: true, dept: me.department };
+  if (me.department === "Warehouse") { for (const r of insToday || []) { const a = AREA388(r.line_id); if (a) return { ok: true, dept: a, helped: true }; } }
+  return { ok: false, dept: null };
 }
 // the cab a person is on RIGHT NOW (null = shop / no cab): Body = their open Body step · Warehouse = the crate/stage step
 // they started · a production line = that line's cab. Build punches dept time (no cab) — they pick one, or it's Shop.
 async function supCab382(empId, dept) {
+  const day0 = new Date(phxDayStart(phxDate(Date.now()))).toISOString();
   const [lastRows, bodyOpen, whTask] = await Promise.all([
-    db(`clock_event?select=kind,line_id,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
-    dept === "Body Shop" ? db(`body_step_open?select=build_id,opened_at&employee_id=eq.${empId}&closed_at=is.null&order=opened_at.desc&limit=1`).catch(() => []) : [],
+    db(`clock_event?select=kind,line_id,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=2`),   // Block 388: 2 — just clocked out = the line they left
+    dept === "Body Shop" ? db(`body_step_open?select=build_id,opened_at,closed_at&employee_id=eq.${empId}&or=(closed_at.is.null,opened_at.gte.${day0})&order=opened_at.desc&limit=8`).catch(() => []) : [],   // Block 388: + today's closed ones, so the cab survives the clock-out · Fable audit: a step still OPEN from an earlier day is still the cab (as live)
     dept === "Warehouse" ? db(`wh_task?select=build_id,started_at&state=eq.in_progress&started_by=eq.${empId}&order=started_at.desc&limit=1`).catch(() => []) : [],
   ]);
-  const last = lastRows[0]; const lineId = last && last.kind === "clock_in" ? Number(last.line_id) || null : null;
-  if (bodyOpen[0]) return { id: bodyOpen[0].build_id, line_id: lineId };
+  // Block 388: the supplies sheet now opens right AFTER the End of day punch — the line is the one they just left (today only)
+  const last = lastRows[0], prev = lastRows[1];
+  const out388 = Boolean(last && String(last.kind).indexOf("clock_out") === 0 && Date.parse(last.claimed_at) >= Date.parse(day0) && prev && prev.kind === "clock_in");
+  const lineId = last && last.kind === "clock_in" ? Number(last.line_id) || null : out388 ? Number(prev.line_id) || null : null;
+  const bOpen = (bodyOpen || []).find((r) => !r.closed_at) || (out388 && lineId === BODY_LINE_ID ? (bodyOpen || []).find((r) => Date.parse(r.opened_at) >= Date.parse(day0)) || null : null);   // the step in hand; just clocked out of Body time = the last one they had today
+  if (bOpen) return { id: bOpen.build_id, line_id: lineId };
   if (whTask[0]) return { id: whTask[0].build_id, line_id: lineId };
   if (lineId && [1, 2, 3, 4].includes(lineId)) {
     const [b] = await db(`build?select=id&line_id=eq.${lineId}&state=in.(active,rework,fix_job)&order=started_at.desc&limit=1`);
@@ -5260,27 +5442,20 @@ async function supCab382(empId, dept) {
   return { id: null, line_id: lineId };
 }
 const supCabLabel382 = (b) => b ? `ORDER ${b.order_number}${b.customer_name ? " · " + String(b.customer_name).split(/\s+/).slice(-1)[0] : ""}` : "";
-// End of day: called from /api/clock/out for End of day / End of shift. null = go ahead; an object = answer with it
-// (the client opens the supplies screen and resends with sup382 = done | none | skip).
-async function supGate382(empId, ans) {
-  const cfg = await supCfg382(); if (!cfg.on) return null;
-  const [me] = await db(`employee?select=department&id=eq.${empId}`);
-  if (!me || !SUP_DEPTS382.includes(me.department)) return null;
-  // Fable audit: "fail" = the supplies screen could not load on the device — a supplies fault never keeps anyone on the clock
-  if (ans === "fail") { logEvent("supplies.eod_unavailable", empId, { department: me.department }); return null; }
-  if (ans !== "done" && ans !== "none" && ans !== "skip")
-    return { ok: false, sup382: true, required: cfg.required, error: "Supplies used today? — log them (or tap Nothing today), then you're out." };
-  if (ans === "skip" && cfg.required)
-    return { ok: false, sup382: true, again: true, required: true, error: "Supplies are required now — log what you used, or tap Nothing today." };
+// Block 388 (Daniel 11/30): the End-of-day GATE is retired. Since Block 382 the clock-out waited behind the supplies
+// screen, and on the warehouse tablet the walk-away sign-out (Block 214) threw the waiting clock-out away — 12 missed
+// clock-outs 11/17–11/25, all fixed by hand. Now End of day clocks out on the FIRST tap and the screen asks about supplies
+// afterwards (supAfter388 below decides who; the client opens the sheet from the answer's sup388).
+// At the punch: a quiet "no answer yet" marker (kind skip, source eod) for the day — "I didn't use anything" turns it
+// into none; logging an item makes the day a used day (the report ignores the marker then). Nothing waits on it.
+function supMark388(empId, dept) {
   const day = phxDate(Date.now());
-  // Fable audit: what was actually logged decides the day's marker — lines logged = no marker (even if Skip was tapped); "done" with nothing = none
-  const got = await db(`supply_use?select=id&employee_id=eq.${empId}&day=eq.${day}&kind=eq.use&qty=gt.0&limit=1`);
-  if (got.length) ans = "done"; else if (ans === "done") ans = "none";
-  if (ans !== "done") void db("supply_use", { method: "POST", body: JSON.stringify({ employee_id: empId, day, kind: ans, qty: 0, department: me.department, source: "eod" }) }).catch((e) => console.error("supply marker failed:", e.message));
-  return null;
+  void db(`supply_use?select=id&employee_id=eq.${empId}&day=eq.${day}&source=eq.eod&kind=in.(skip,none)&limit=1`)
+    .then((ex) => ex.length ? null : db("supply_use", { method: "POST", body: JSON.stringify({ employee_id: empId, day, kind: "skip", qty: 0, department: dept, source: "eod" }) }))
+    .catch((e) => console.error("supply marker failed:", e.message));
 }
 // the "+ Supplies used" button on a Home screen (only the four departments; the switch is checked when it loads)
-const supBtn382 = (emp) => emp && SUP_DEPTS382.includes(emp.department)
+const supBtn382 = (emp) => emp && SUP_OWN388.includes(emp.department)   // Block 388: Warehouse retired from supplies (they log only on a day they help Production / Build / Body — at End of day and on step Done)
   ? `<div id="sup382btn" hidden style="max-width:560px;margin:8px auto 10px"><style>#sup382btn .sup382b{display:flex;width:100%;align-items:center;justify-content:space-between;background:#10263f;border:2px solid #0a84ff;border-radius:12px;padding:14px 16px;font-weight:800;font-size:1.05rem;color:#8ec9ff;cursor:pointer}#sup382btn .sup382b span{font-size:.85rem;font-weight:700;opacity:.85}#sup382tally{font-size:.88rem;color:#8e8e93;text-align:center;margin:6px 0 2px}#sup382tally b{color:#fff}</style><button type="button" class="sup382b" onclick="if(window.SUP382)SUP382.open('day')">&#129520; + Supplies used <span>tap any time &rsaquo;</span></button><div id="sup382tally"></div></div><script src="/sup382.js?v=${SUP_VER382}" defer></script>`
   : "";
 
@@ -5362,10 +5537,11 @@ const supLane382 = () => `<div class="lane" id="supplies382" style="border-color
 
 // ── the report (period × department × product × cab) ────────────────────────────────────────────────────────────────
 async function supReportData382(period, f) {
-  const [rows, items, emps] = await Promise.all([
+  const [rows, items, emps, rec388] = await Promise.all([
     dbAll252(`supply_use?select=id,employee_id,day,kind,item_id,write_in,unit,qty,department,build_id,source,fix_reason&day=gte.${period.from}&day=lte.${period.to}&order=day.asc,created_at.asc`),
     db(`supply_item?select=id,pnum,name,grp,sub,unit,sort,retired&order=sort.asc`),
-    db(`employee?select=id,first_name,last_name,department`),
+    db(`employee?select=id,first_name,last_name,department,active`),
+    dbAll252(`supply_use?select=employee_id,day,kind,qty,department&day=gte.${phxDate(Date.now() - 45 * 86400000)}&order=day.desc`).catch(() => []),   // Block 388: the streaks (last 45 days, any period)
   ]);
   const byItem = {}; for (const i of items) byItem[i.id] = i;
   const bIds = [...new Set(rows.map((r) => r.build_id).filter(Boolean))];
@@ -5380,7 +5556,20 @@ async function supReportData382(period, f) {
   const seenSkip = new Set(), usedDay = new Set(rows.filter((r) => r.kind === "use" && Number(r.qty) > 0).map((r) => r.employee_id + "|" + r.day));
   const skips = rows.filter((r) => r.kind === "skip").filter((r) => !f.dept || r.department === f.dept)
     .filter((r) => { const k = r.employee_id + "|" + r.day; if (seenSkip.has(k) || usedDay.has(k)) return false; seenSkip.add(k); return true; });   // Fable audit: once per person per day; a day with lines is not a skip
-  return { rows: use, all: rows, skips, byItem, byB, empBy, keyOf, labelOf, items };
+  // Block 388 (Daniel 11/30): "Nothing-today streaks" — for a quiet word from a manager, never a notice to the crew.
+  // A person's days = the days they were asked (the End-of-day marker) or logged; the streak = their most recent days in a
+  // row with nothing logged. Only Production / Body Shop / Build lines count (Warehouse was retired from supplies).
+  const per388 = new Map();
+  for (const r of rec388 || []) { if (!SUP_OWN388.includes(r.department)) continue; const p = per388.get(r.employee_id) || new Map(); const used = r.kind === "use" && Number(r.qty) > 0; p.set(r.day, (p.get(r.day) || false) || used); per388.set(r.employee_id, p); }
+  const streaks = [];
+  for (const [emp, days] of per388) {
+    const e = empBy[emp]; if (!e || e.active === false) continue; if (f.dept && e.department !== f.dept) continue;
+    const ds = [...days.keys()].sort().reverse(); let n = 0; for (const d of ds) { if (days.get(d)) break; n++; }
+    const lastUse = ds.find((d) => days.get(d)) || null;
+    if (n >= 3) streaks.push({ emp, n, lastUse });
+  }
+  streaks.sort((a, b) => b.n - a.n);
+  return { rows: use, all: rows, skips, byItem, byB, empBy, keyOf, labelOf, items, streaks };
 }
 const SUP_DEPT_ORDER382 = ["Production", "Body Shop", "Build", "Warehouse"];
 function supReportPage382(d, p, f, isAdmin) {
@@ -5444,8 +5633,10 @@ function supReportPage382(d, p, f, isAdmin) {
   <div class="lane" style="padding:10px 16px">
     <a class="csv" href="/supplies/report.csv?${qs({ csv: "lines" })}">&#11015; CSV — every line</a><a class="csv" href="/supplies/report.csv?${qs({ csv: "dept" })}" style="color:#30d158;font-weight:700">&#11015; CSV — totals by department</a>
     <b>${d.rows.length}</b> line${d.rows.length === 1 ? "" : "s"} · <b>${new Set(d.rows.map((r) => r.employee_id)).size}</b> ${new Set(d.rows.map((r) => r.employee_id)).size === 1 ? "person" : "people"} · <b>${new Set(d.rows.map((r) => r.build_id).filter(Boolean)).size}</b> cabs
-    ${d.skips.length ? ` · <span style="color:#ffd60a">${d.skips.length} skipped day${d.skips.length === 1 ? "" : "s"}: ${e([...new Set(d.skips.map((r) => who(r.employee_id)))].join(", "))}</span>` : ""}
+    ${d.skips.length ? ` · <span style="color:#ffd60a">${d.skips.length} day${d.skips.length === 1 ? "" : "s"} with no answer at End of day: ${e([...new Set(d.skips.map((r) => who(r.employee_id)))].join(", "))}</span>` : ""}
   </div>
+  ${(d.streaks || []).length ? `<div class="lane" style="border-color:#7a5900"><h3 style="margin-top:0">&#128064; Nothing logged lately <span class="muted" style="font-weight:400;font-size:.85rem">&middot; workdays in a row with no supplies logged (last 45 days) &middot; worth a quiet word &mdash; the crew is never told</span></h3>
+    <table><tr><th>Who</th><th>Department</th><th class="num">Days in a row</th><th>Last item logged</th></tr>${d.streaks.map((x) => { const p = d.empBy[x.emp] || {}; return `<tr><td>${e(who(x.emp))}</td><td>${e(p.department || "")}</td><td class="num"><b>${x.n}</b></td><td>${x.lastUse ? e(x.lastUse) : '<span class="muted">none in 45 days</span>'}</td></tr>`; }).join("")}</table></div>` : ""}
   ${body}
   <script>
     function srGo(){ var f = document.getElementById("sr-from").value, t = document.getElementById("sr-to").value, u = new URLSearchParams();
@@ -8455,7 +8646,7 @@ const ROLE_LABEL = { production: "Team Member", manager: "Manager", admin: "Admi
 // Block 375 (audit 11/11): three switches seeded in migration 0002 (July) that NO code has ever read — flipping them did
 // nothing, and 'The TV board' read ON / 'Text alerts' read OFF beside the real switches. Hidden from Features; the rows stay
 // in the database untouched (cancel, never delete). The real text switch is notify_sms (Notifications → Text setup).
-const DEAD_TOGGLES_375 = ["tv_board", "sms_alerts", "morning_prebrief"];
+const DEAD_TOGGLES_375 = ["tv_board", "sms_alerts", "morning_prebrief", "supplies_required"];   // Block 388: supplies_required retired (row kept, hidden)
 const TOGGLE_INFO = {
   tv_board: ["The TV board", "The big board on the shop TV."],
   past_production_tool: ["Move a waiting cab past production (admin)", "OFF = hidden on every order. ON = the admin order page of a cab that has not started offers 'Built outside the board → past production' into At Body Shop / Crating & shipping / Shipped / Build department. A special case (an owner build pushed from Coyote, 19059) — switch it on when needed, off after (Daniel 10/26 09:07)."],   // Block 330
@@ -8463,8 +8654,8 @@ const TOGGLE_INFO = {
   body_pace_notices: ["Body pace notices", "OFF = silence. ON = a bell-only fact to the Body managers when a step runs well past its allowed hours — never a buzz, never to the crew."],   // Block 326
   body_customer_photos_all: ["Customer sees ALL body photos", "OFF = customers see only the in-primer set (work photos stay internal — the filler stigma). ON = every Body photo shows on customer reports and share links."],   // Block 326 (owners' call)
   kill_list: ["Kill List \u2014 to-dos for every department (Block 385)", "ON = staff see the Kill List bar on Home + the Kill List tab, and can start / pause / finish tasks (their clock moves to the Kill List line and Back puts it where it was); requests go to Ross. OFF = hidden from staff (admins can still load tasks and jobs)."],
-  supplies_log: ["Supplies used \u2014 staff log (Production, Body Shop, Build, Warehouse)", "ON = '+ Supplies used' on their Home screen any time, and End of day asks 'Supplies used today?' once before the clock-out. OFF = hidden everywhere; End of day asks nothing."],   // Block 382
-  supplies_required: ["Supplies at End of day \u2014 REQUIRED", "OFF = End of day asks for supplies used but lets people skip (the training phase; skips show on the Supplies report). ON = they log what they used, or tap 'Nothing today', before the clock-out goes through."],   // Block 382
+  supplies_log: ["Supplies used \u2014 staff log (Production, Body Shop, Build)", "ON = '+ Supplies used' on their Home screen any time, 'Used any supplies on this step?' after a step is tapped done, and right AFTER End of day clocks them out the screen asks what they used (never in front of the clock-out). Warehouse only on a day they help Production, Build or Body. OFF = hidden everywhere."],   // Block 382 · Block 388: clock out first, then ask
+  // Block 388 (Daniel 11/30): supplies_required RETIRED — End of day clocks out first; the row stays in feature_toggle, unused
   eod_progress_photo_required: ["End-of-day cab photos — REQUIRED (production)", "OFF = the end-of-day clock-out ASKS for cab progress photos & notes but lets people skip (the training phase). ON = production can't clock out End-of-day from a line until TODAY's cab has at least one progress photo or note — the customer build-report feed. Flip it when the crew is ready; no deploy needed."],
   sms_alerts: ["Text alerts", "Text messages for red lines and daily events. Stays OFF until we go live."],
   email_notifications: ["Email notifications", "System emails. Stays OFF until we go live."],
@@ -9526,7 +9717,7 @@ const bodyCabPage326 = (emp, st, opts) => {
   function arm(btn, fn){ if (!btn.dataset.armed) { btn.dataset.armed = "1"; var o = btn.textContent; btn.textContent = "Sure? Tap again"; setTimeout(function(){ btn.dataset.armed = ""; btn.textContent = o; }, 4000); return; } btn.dataset.armed = ""; fn(); }
   async function bodyPost(url, payload, btn){ var m = document.getElementById("bmsg326"); if (btn) btn.disabled = true; m.textContent = "";
     try { var r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ claimed_at: new Date().toISOString() }, payload)) });
-      var j = await r.json(); if (j && j.ok) { if (url === "/api/body/step") { quiet357(); return; } location.reload(); return; } m.textContent = (j && j.error) || "Didn't go through — try again"; if (btn) btn.disabled = false; }
+      var j = await r.json(); if (j && j.ok) { if (url === "/api/body/step") { var q388 = await quiet357(); if (payload.action === "done" && window.sup388step) { var s388 = { build_id: payload.build_id, label: "ORDER ${String(b.order_number || "").replace(/[^A-Za-z0-9.-]/g, "")}" }; if (q388 === false) { try { sessionStorage.setItem("sup388s", JSON.stringify(Object.assign({ t: Date.now() }, s388))); } catch (e388) {} } else window.sup388step(s388); } return; } location.reload(); return; } m.textContent = (j && j.error) || "Didn't go through — try again"; if (btn) btn.disabled = false; }
     catch (e) { m.textContent = "Network hiccup — try again"; if (btn) btn.disabled = false; } }
   // Block 326: photos ride the shared upload path (Block 317: bytes read first, empty picks refused, retries, the thumbnail)
   async function bodyPhoto326(bid, kind, input, msgId){ var m = document.getElementById(msgId); var files = Array.from(input.files || []); if (!files.length) return; var okN = 0;
@@ -16447,7 +16638,8 @@ const handleRequest355 = async (req, res) => {
       const empId = await liveSession(req);
       if (!empId) return json(401, { ok: false, error: "Signed out — sign in again" });
       const gate = wifiGate(req); if (gate) return json(403, { ok: false, error: gate });
-      const { reason, claimed_at, wrap_note, note, confirm163, confirm372, card373, sup382 } = await body(req);
+      const { reason, claimed_at, wrap_note, note, confirm163, confirm372, card373 } = await body(req);
+      const eod388 = reason === "End of day" || reason === "End of shift";
       // Timecard-audit fix: an out while NOT clocked in wrote a misleading
       // flagged row (pay math skips orphan outs, people reading don't).
       // Same guard the switch endpoint has.
@@ -16455,12 +16647,16 @@ const handleRequest355 = async (req, res) => {
       // after another (~130 ms each at Supabase); they now land in ONE round trip.
       // Every query string is byte-identical; only the waiting moved. The checks
       // still run in the same order with the same answers.
-      const [lastOutRows299, open163oAll299, tog209Rows299, openAhRows299, meLines315Rows] = await Promise.all([
+      const [lastOutRows299, open163oAll299, tog209Rows299, openAhRows299, meLines315Rows, supCfg388, supMe388, supIns388] = await Promise.all([
         db(`clock_event?select=kind,line_id,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),   // Block 372: +claimed_at (the just-clocked-in guard)
         db(`task?select=build_id,is_background&state=eq.in_progress&started_by=eq.${empId}`),
         db(`feature_toggle?select=enabled&key=eq.eod_progress_photo_required`),
         db(`after_hours_session?select=id,started_at,approved_by,line_id,reason&employee_id=eq.${empId}&ended_at=is.null&order=started_at.desc&limit=1`),   // Block 300: line_id names the card · Block 334: +reason
         db(`employee?select=lines&id=eq.${empId}`),   // Block 315: the person's own lines (People roster)
+        // Block 388: who gets the supplies follow-up — same wave, nothing waits longer (End of day only; the switch + department are in the 60 s memory)
+        eod388 ? supCfg382().catch(() => ({ on: false })) : null,
+        eod388 ? db(`employee?select=department,first_name&id=eq.${empId}`).catch(() => []) : [],
+        eod388 ? db(supInsQ388(empId)).catch(() => []) : [],
       ]);
       // Block 315 (Daniel, 10/20 — Chris's End of day never landed): open steps carry overnight on
       // your OWN line, so End of day / End of shift from a line you are assigned to gets NO pop-up.
@@ -16527,13 +16723,6 @@ const handleRequest355 = async (req, res) => {
           }
         }
       }
-      // Block 382: End of day / End of shift asks "supplies used today?" once (the four departments, switch ON). The client
-      // opens the supplies screen and resends with sup382 = done | none | skip. Nothing is written before the answer.
-      if (reason === "End of day" || reason === "End of shift") {
-        let g382 = null;
-        try { g382 = await supGate382(empId, sup382); } catch (e382) { console.error("supplies gate skipped:", e382 && e382.message); }   // Fable audit: a supplies hiccup never blocks a clock-out
-        if (g382) return json(200, g382);
-      }
       // Q112 + block 107: an open after-hours session can't close without its
       // wrap-up. Closing it starts the SIGN-OFF loop — the approver + admins
       // get the wrap note (and photo count), and the session's hours stay
@@ -16589,7 +16778,13 @@ const handleRequest355 = async (req, res) => {
       logEvent("clock.out", empId, { reason: reason97, kind });
       void longDayCheck206(empId, claimed_at || new Date().toISOString());   // Block 206: fire-and-forget — never slows the tap; guarded inside
       void week40Check221(empId, claimed_at || new Date().toISOString());   // Block 221: crossed-40h check rides the same clock-out, same fire-and-forget
-      return json(200, { ok: true, ...cardOut373 });   // Block 373: the dept card rides the answer
+      // Block 388: they are OUT now. The answer tells the screen to show the supplies follow-up (never in front of the punch).
+      let sup388 = null;
+      try {
+        const who388 = eod388 && supCfg388 && supCfg388.on ? supWho388((supMe388 || [])[0], supIns388) : { ok: false };
+        if (who388.ok) { supMark388(empId, who388.dept); sup388 = { at: phx12_290(row373.claimed_at), name: String(((supMe388 || [])[0] || {}).first_name || ""), line_id: lastOut107.line_id == null ? null : Number(lastOut107.line_id) }; }
+      } catch (e388) { console.error("supplies follow-up skipped:", e388 && e388.message); }
+      return json(200, { ok: true, ...cardOut373, ...(sup388 ? { sup388 } : {}) });   // Block 373: the dept card rides the answer
     }
 
     // SWITCH LINE (Q107): one tap = clock out of the current line + clock in
@@ -21543,15 +21738,15 @@ self.addEventListener("notificationclick", (e) => {
     }
     if (url.pathname === "/api/supplies/me" && req.method === "GET") {
       const sidS = await liveSession(req); if (!sidS) return json(401, { ok: false, error: "Signed out — sign in again" });
-      const [me] = await db(`employee?select=id,department&id=eq.${sidS}`);
-      const cfg = await supCfg382(), eligible = Boolean(me && SUP_DEPTS382.includes(me.department));
-      if (!cfg.on || !eligible) return json(200, { ok: true, on: cfg.on, eligible, required: cfg.required });
+      const [[me], cfg, ins388] = await Promise.all([db(`employee?select=id,department&id=eq.${sidS}`), supCfg382(), db(supInsQ388(sidS)).catch(() => [])]);   // Block 388: one wave
+      const who388 = supWho388(me, ins388), eligible = who388.ok;
+      if (!cfg.on || !eligible) return json(200, { ok: true, on: cfg.on, eligible, required: false });
       const day = phxDate(Date.now()), d30 = phxDate(Date.now() - 30 * 86400000);
       const [items, mine, team, cab] = await Promise.all([
         db(`supply_item?select=id,pnum,name,grp,sub,unit,sort&retired=is.false&order=sort.asc`),
-        db(`supply_use?select=id,item_id,write_in,unit,qty,build_id,line_id,day,kind&employee_id=eq.${sidS}&day=gte.${d30}&order=day.desc&limit=3000`),
-        db(`supply_use?select=item_id&department=eq.${encodeURIComponent(me.department)}&kind=eq.use&item_id=not.is.null&qty=gt.0&day=gte.${d30}&limit=3000`),
-        supCab382(sidS, me.department),
+        db(`supply_use?select=id,item_id,write_in,unit,qty,build_id,line_id,day,kind,created_at&employee_id=eq.${sidS}&day=gte.${d30}&order=day.desc&limit=3000`),
+        db(`supply_use?select=item_id&department=eq.${encodeURIComponent(who388.dept)}&kind=eq.use&item_id=not.is.null&qty=gt.0&day=gte.${d30}&limit=3000`),
+        supCab382(sidS, who388.dept),
       ]);
       const live = new Set(items.map((i) => i.id));
       const today = mine.filter((r) => r.day === day && r.kind === "use");
@@ -21566,7 +21761,14 @@ self.addEventListener("notificationclick", (e) => {
       const lab = {}; for (const b of bs) lab[b.id] = supCabLabel382(b);
       const goneIds = [...new Set(today.map((r) => r.item_id).filter((x) => x && !live.has(x)))];   // Fable audit: a line whose item was retired today still reads by name
       const gone = goneIds.length ? await db(`supply_item?select=id,pnum,name,grp,sub,unit&id=in.(${goneIds.join(",")})`) : [];
-      return json(200, { ok: true, on: true, eligible: true, required: cfg.required, day, gone,
+      // Block 388 (Daniel 11/30: "recently used items by staff... BUT not quantity"): the items YOU logged, newest first (last 30 days),
+      // topped up from your department's most-used — names only; the screen asks how many every time.
+      const recent = [], recSeen = new Set();
+      for (const r of mine.slice().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : String(b.created_at || "").localeCompare(String(a.created_at || "")))))
+        if (r.kind === "use" && r.item_id && Number(r.qty) > 0 && live.has(r.item_id) && !recSeen.has(r.item_id)) { recSeen.add(r.item_id); recent.push(r.item_id); if (recent.length >= 8) break; }
+      const recentMine = recent.length;
+      for (const id of usual) { if (recent.length >= 8) break; if (!recSeen.has(id)) { recSeen.add(id); recent.push(id); } }
+      return json(200, { ok: true, on: true, eligible: true, required: false, day, gone, recent, recent_mine: recentMine, dept: who388.dept,
         items: items.map((i) => ({ id: i.id, pnum: i.pnum, name: i.name, grp: i.grp, sub: i.sub, unit: i.unit })),
         today: today.map((r) => ({ id: r.id, item_id: r.item_id, write_in: r.write_in, unit: r.unit, qty: Number(r.qty) || 0, build_id: r.build_id, line_id: r.line_id, cab: r.build_id ? lab[r.build_id] || "cab" : "" })),
         usual, cab: { id: cab.id, label: cab.id ? lab[cab.id] || "cab" : "", line_id: cab.line_id } });
@@ -21579,15 +21781,15 @@ self.addEventListener("notificationclick", (e) => {
     }
     if (url.pathname === "/api/supplies/set" && req.method === "POST") {   // one tap = the line's quantity (absolute — taps can't double-count)
       const sidS = await liveSession(req); if (!sidS) return json(401, { ok: false, error: "Signed out — sign in again" });
-      const [me] = await db(`employee?select=id,department&id=eq.${sidS}`);
-      const cfg = await supCfg382();
+      const [[me], cfg, ins388] = await Promise.all([db(`employee?select=id,department&id=eq.${sidS}`), supCfg382(), db(supInsQ388(sidS)).catch(() => [])]);   // Block 388: one wave
       if (!cfg.on) return json(403, { ok: false, error: "Supplies logging is switched off" });
-      if (!me || !SUP_DEPTS382.includes(me.department)) return json(403, { ok: false, error: "Supplies are logged by Production, Body Shop, Build and Warehouse" });
+      const who388 = supWho388(me, ins388);   // Block 388: Warehouse only on a day they helped Production / Build / Body — the line counts there
+      if (!who388.ok) return json(403, { ok: false, error: "Supplies are logged by Production, Body Shop and Build" });
       const b = await body(req);
       const qty = Math.round(Number(b.qty) * 100) / 100;
       if (!isFinite(qty) || qty < 0 || qty > 9999) return json(400, { ok: false, error: "That quantity doesn't look right" });
       const day = phxDate(Date.now()), nowIso = new Date().toISOString();
-      const src = b.src === "eod" ? "eod" : "day";
+      const src = b.src === "eod" || b.src === "after" ? "eod" : b.src === "step" ? "step" : "day";   // Block 388: after = the follow-up once clocked out · step = the row on step Done
       const buildId = b.build_id && isUuid(b.build_id) ? b.build_id : null;
       const lineId = Number.isInteger(Number(b.line_id)) && Number(b.line_id) > 0 ? Number(b.line_id) : null;
       if (b.row_id) {
@@ -21603,14 +21805,27 @@ self.addEventListener("notificationclick", (e) => {
         if (!it || it.retired) return json(400, { ok: false, error: "That item is no longer on the list — refresh" });
         const [ex] = await db(`supply_use?select=id&employee_id=eq.${sidS}&day=eq.${day}&kind=eq.use&item_id=eq.${it.id}&build_id=${buildId ? "eq." + buildId : "is.null"}&limit=1`);
         if (ex) { await db(`supply_use?id=eq.${ex.id}`, { method: "PATCH", body: JSON.stringify({ qty, updated_at: nowIso, updated_by: sidS }) }); return json(200, { ok: true, row: { id: ex.id, qty } }); }
-        const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", item_id: it.id, unit: it.unit, qty, department: me.department, build_id: buildId, line_id: lineId, source: src, updated_by: sidS }) });
+        const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", item_id: it.id, unit: it.unit, qty, department: who388.dept, build_id: buildId, line_id: lineId, source: src, updated_by: sidS }) });
         return json(200, { ok: true, row: { id: ins && ins.id, qty } });
       }
       const wi = String(b.write_in || "").trim().slice(0, 80), unit = SUP_UNITS382.includes(b.unit) ? b.unit : "each";
       if (!wi) return json(400, { ok: false, error: "Type what it was first" });
-      const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", write_in: wi, wi_state: "open", unit, qty, department: me.department, build_id: buildId, line_id: lineId, source: src, updated_by: sidS }) });
+      const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", write_in: wi, wi_state: "open", unit, qty, department: who388.dept, build_id: buildId, line_id: lineId, source: src, updated_by: sidS }) });
       logEvent("supplies.write_in", sidS, { text: wi, unit, qty });
       return json(200, { ok: true, row: { id: ins && ins.id, qty } });
+    }
+    // Block 388: "I didn't use anything" on the follow-up — today's no-answer marker becomes none (made if it isn't there yet)
+    if (url.pathname === "/api/supplies/answer" && req.method === "POST") {
+      const sidS = await liveSession(req); if (!sidS) return json(401, { ok: false, error: "Signed out — sign in again" });
+      const [[me], cfg, ins388, b] = await Promise.all([db(`employee?select=id,department&id=eq.${sidS}`), supCfg382(), db(supInsQ388(sidS)).catch(() => []), body(req)]);
+      const who388 = supWho388(me, ins388);
+      if (!cfg.on || !who388.ok) return json(200, { ok: true, skipped: true });
+      if (!b || b.ans !== "none") return json(400, { ok: false, error: "Unknown answer" });
+      const day = phxDate(Date.now());
+      const mk = await db(`supply_use?select=id&employee_id=eq.${sidS}&day=eq.${day}&source=eq.eod&kind=in.(skip,none)&limit=5`);
+      if (mk.length) await db(`supply_use?id=in.(${mk.map((r) => r.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ kind: "none", updated_at: new Date().toISOString(), updated_by: sidS }) });
+      else await db("supply_use", { method: "POST", body: JSON.stringify({ employee_id: sidS, day, kind: "none", qty: 0, department: who388.dept, source: "eod", updated_by: sidS }) });
+      return json(200, { ok: true });
     }
     if (url.pathname === "/api/admin/panel" && url.searchParams.get("which") === "supplies") {   // Kailey's console AND the admin console
       const sidS = await liveSession(req); if (!sidS) return json(401, { ok: false, error: "Signed out — sign in again" });
@@ -22725,8 +22940,11 @@ self.addEventListener("notificationclick", (e) => {
     if (url.pathname === "/api/photo/upload" && req.method === "POST") {
       const empId = await liveSession(req);
       if (!empId) return json(401, { ok: false, error: "Signed out" });
-      const [lastCk] = await db(`clock_event?select=kind&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`);
-      if (!lastCk || lastCk.kind !== "clock_in") return json(403, { ok: false, error: "Clock in first" });
+      const [lastCk] = await db(`clock_event?select=kind,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`);
+      // Block 388b (Daniel 11/30): End of day on the line screen clocks out FIRST, then asks for the day's progress photos —
+      // so a PROGRESS photo is still taken for 30 minutes after an End-of-day punch. Every other photo keeps the door (clocked in).
+      const justOut388 = Boolean(lastCk && lastCk.kind === "clock_out_shift" && url.searchParams.get("kind") === "progress" && Math.abs(Date.now() - new Date(lastCk.claimed_at).getTime()) < 30 * 60000);
+      if (!lastCk || (lastCk.kind !== "clock_in" && !justOut388)) return json(403, { ok: false, error: "Clock in first" });
       const build_id = url.searchParams.get("build_id");
       const ctype = String(req.headers["content-type"] || "");
       if (!build_id) return json(400, { ok: false, error: "Missing build" });
