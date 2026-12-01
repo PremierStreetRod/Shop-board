@@ -8844,6 +8844,19 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   .st375.off{background:transparent;border:1px solid #636366;color:#8e8e93}
   .act375{background:#2c2c2e !important;border:1px solid #48484a !important;color:#fff;min-width:6.2em}
   .sum375{margin:-4px 0 10px;font-size:.92rem}.sum375 b.on{color:#30d158}.sum375 b.off{color:#8e8e93}
+  /* Block 390 (Daniel 12/1 09:29, iPad screenshot): the Flexible hours column pushed the People table past its box. The
+     table now fits: tighter cells, the three row buttons are ONE column (Save + More → Deactivate or Reactivate / Reset PIN — every row the same, Fable audit), and the
+     table scrolls INSIDE the box on a narrow screen instead of spilling out of it. */
+  .pwrap390{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table.ppl390 th,table.ppl390 td{padding:6px 4px}
+  table.ppl390 select{padding:6px 5px;max-width:9.5em}
+  table.ppl390 th.ck390,table.ppl390 td.ck390{text-align:center;width:4.4em}
+  .act390{display:flex;flex-wrap:wrap;gap:6px;align-items:center;white-space:nowrap;max-width:15em}
+  .act390 .b{padding:8px 11px}
+  .act390 .b[aria-expanded]{min-width:4.3em}
+  .mor390{display:none;flex-direction:column;gap:6px;margin-top:6px}
+  .mor390.open{display:flex}
+  .mor390 .b{font-size:.82rem;padding:6px 10px}
 </style></head>
 <body><div class="wrap" style="max-width:980px">
   <div class="logo">SHOP <span>BOARD</span></div><p style="text-align:center;margin:2px 0 10px"><a href="/home" onclick="if(window.history.length>1){history.back();return false}" style="color:#8e8e93;font-size:.9rem;text-decoration:none">&#8592; Back</a></p>
@@ -8896,19 +8909,22 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     <span id="np-msg" style="font-size:.85rem;margin-left:6px"></span>
   </div>
   <div id="q389box" style="display:none;background:#10243a;border:1px solid #5eaeff66;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.92rem;line-height:1.45"></div>   <!-- Block 389 -->
-  <table><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Usual lines</th><th title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep<button type="button" class="q389" onclick="q389('pp')" aria-label="What does Panel prep do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th title="Flexible hours (Block 389): clocking in or out at ANY hour, ANY day is a normal punch for this person — no after-hours questions, no notices, nothing to approve. A forgotten clock-out still closes and gets flagged.">Flexible hours<button type="button" class="q389" onclick="q389('fx')" aria-label="What does Flexible hours do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th></th><th></th><th></th></tr>
+  <div class="pwrap390"><table class="ppl390"><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Usual lines</th><th class="ck390" title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep<button type="button" class="q389" onclick="q389('pp')" aria-label="What does Panel prep do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th class="ck390" title="Flexible hours (Block 389): clocking in or out at ANY hour, ANY day is a normal punch for this person — no after-hours questions, no notices, nothing to approve. A forgotten clock-out still closes and gets flagged.">Flexible hours<button type="button" class="q389" onclick="q389('fx')" aria-label="What does Flexible hours do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th></th></tr>
   ${emps.map((e) => `<tr class="${e.active ? "" : "off"}">
     <td><b>${e.first_name} ${e.last_name}</b></td>
     <td><select id="d-${e.id}">${DEPTS.map((d) => `<option ${e.department === d ? "selected" : ""}>${d}</option>`).join("")}</select></td>
     <td><select id="r-${e.id}">${ROLES.map((r) => `<option value="${r}" ${e.role === r ? "selected" : ""}>${ROLE_LABEL[r]}</option>`).join("")}</select></td>
     <td><select id="p-${e.id}">${[["hourly", "Hourly"], ["salary", "Salary"], ["na", "Owner — n/a"]].map(([pv, pl]) => `<option value="${pv}" ${(e.pay_type || "hourly") === pv ? "selected" : ""}>${pl}</option>`).join("")}</select></td>   <!-- Block 200: hourly people are payroll; salary/owner stay OFF the Pay Worksheet totals -->
     <td>${e.department === "Production" ? `<input class="ln" id="l-${e.id}" value="${(e.lines || []).join(",")}" placeholder="1,2">` : '<span style="opacity:.35">—</span>'}</td>
-    <td style="text-align:center"><input type="checkbox" id="pp-${e.id}" ${e.panel_prep ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Panel prep — laser-stripping from the warehouse page"></td>   <!-- Block 301 -->
-    <td style="text-align:center"><input type="checkbox" id="fx-${e.id}" ${e.flex_hours ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Flexible hours — any hour, any day is a normal punch (no after-hours approval)"></td>   <!-- Block 389 -->
-    <td><button class="b" onclick="saveEmp('${e.id}',this)">Save</button></td>
-    <td><button class="b ${e.active ? "" : "grn"}" onclick="arm(this,()=>setActive('${e.id}',${e.active ? "false" : "true"},this))">${e.active ? "Deactivate" : "Reactivate"}</button></td>
-    <td><button class="b ${e.must_change_pin ? "grn" : ""}" onclick="arm(this,()=>resetPin('${e.id}',this))">${e.must_change_pin && e.temp_pin ? `Temp: ${e.temp_pin}` : (e.pin_hash ? "Reset PIN" : "No PIN yet")}</button></td>
-  </tr>`).join("")}</table>
+    <td class="ck390"><input type="checkbox" id="pp-${e.id}" ${e.panel_prep ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Panel prep — laser-stripping from the warehouse page"></td>   <!-- Block 301 -->
+    <td class="ck390"><input type="checkbox" id="fx-${e.id}" ${e.flex_hours ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Flexible hours — any hour, any day is a normal punch (no after-hours approval)"></td>   <!-- Block 389 -->
+    <td>${(() => { const pinB = `<button class="b ${e.must_change_pin ? "grn" : ""}" onclick="arm(this,()=>resetPin('${e.id}',this))">${e.must_change_pin && e.temp_pin ? `Temp: ${e.temp_pin}` : (e.pin_hash ? "Reset PIN" : "No PIN yet")}</button>`;
+      const actB = `<button class="b ${e.active ? "" : "grn"}" onclick="arm(this,()=>setActive('${e.id}',${e.active ? "false" : "true"},this))">${e.active ? "Deactivate" : "Reactivate"}</button>`;
+      const shownPin = e.must_change_pin && e.temp_pin;   /* a temp code is information the admin reads off — always in view */
+      return `<div class="act390"><button class="b" onclick="saveEmp('${e.id}',this)">Save</button><button class="b" onclick="more390('${e.id}',this)" aria-expanded="false" aria-label="More for ${e.first_name}" title="${e.active ? "Deactivate" : "Reactivate"} or reset PIN">More</button></div>`
+        + (shownPin ? `<div style="margin-top:6px">${pinB}</div>` : "")
+        + `<div class="mor390" id="mor390-${e.id}">${actB}${shownPin ? "" : pinB}</div>`; })()}</td>   <!-- Block 390: one column — Save + ⋯ More -->
+  </tr>`).join("")}</table></div>
   <!-- Q114: the one-tap backfill — every active name without a PIN gets a
        unique temp code. Codes show on the buttons above (admins only see
        this page); the launch-day texts + printed sheet wait for the
@@ -9171,6 +9187,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
       department: v("np-d"), role: v("np-r"),
       lines: v("np-l") ? v("np-l").split(",").map(Number) : [] }, btn);
   }
+  function more390(id, btn){ var m = document.getElementById("mor390-" + id); if (!m) return; var o = m.classList.toggle("open"); btn.setAttribute("aria-expanded", o ? "true" : "false"); btn.textContent = o ? "Close" : "More"; }
   function q389(k){ var d = document.getElementById("q389box"); if (!d) return; var T = { pp: "Panel prep — tick this for anyone who laser-strips panels. They get the Prep panels buttons (start, pause, finish) on the warehouse page for any cab. Admins can always do it.", fx: "Flexible hours — tick this for someone whose schedule is different from the shop’s, like a part-timer who starts at 5 AM. They clock in and out at any hour, any day, as a normal shift: no after-hours questions, no notices to admins, nothing to approve. If they forget to clock out, the clock still closes it and flags it for accounting. Tick or untick, then Save on that row." }; if (d.style.display !== "none" && d.dataset.k === k) { d.style.display = "none"; return; } d.dataset.k = k; d.textContent = T[k] || ""; d.style.display = "block"; }
   function saveEmp(id, btn){
     // Block 183: the lines box only renders for Production rows — reading it
