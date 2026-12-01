@@ -1525,6 +1525,26 @@ function isAfterHoursDept(ms, hrs, dept) {
   const openMin = hrs.open * 60 - OPEN_GRACE_MIN_187 - EARLY_MIN_205;
   return dow === 0 || dow === 6 || mins < openMin || mins >= hrs.close * 60;
 }
+// ===== Block 389 (Daniel 12/1 08:32 + 08:39 — Plan 105): FLEXIBLE HOURS, a per-person switch (employee.flex_hours, People
+// panel, admins). Ryan C (Build, part-time, second job) clocks in very early as a normal thing: "us admins dont want push
+// notifications every time he clocks in that early. or sometimes later. we dont want to have to approve the hours every day
+// either." Ruling: ANY hour, ANY day. For a flex person a punch is ALWAYS a normal punch — no after-hours questionnaire, no
+// after_hours_session, no afterhours.claimed notice, no Staying-late / recovery card, nothing to sign off. Everything else
+// holds (Wi-Fi gate, lunch, pay rounding, weekly OT, audit rows). A forgotten clock-out still closes: 12 h after the day's
+// first clock-in (never sooner than 4 h after the latest tap), or 11:59 PM, whichever first (flagged auto-closed for Kailey). An after-hours session already
+// open when the switch flips keeps its governance (wrap-up + sign-off); the switch applies from the next clock-in.
+// Marketing (Block 290) is the precedent: a lane with no after-hours governance.
+const FLEX_CAP_MS_389 = 12 * 3600000;
+// Fable audit 12/1: the 12 h run from the day's FIRST clock-in — every line switch, Kill List task start and lunch return
+// writes a fresh clock-in, so "last clock-in + 12 h" drifted to 11:59 PM on any day with a tap after noon. A tap proves the
+// person is there, so the close is never sooner than 4 h after the latest one (nobody is closed out while working).
+const FLEX_TAP_MS_389 = 4 * 3600000;
+const flex389 = (e) => Boolean(e && e.flex_hours === true);
+// "Outside shop hours" for a flex person's punch tag — the after-hours formula, minus nobody's governance.
+const flexTag389 = (e, ms, hrs, kind) => { if (!flex389(e)) return false; const h = hrs || SHOP_HOURS;
+  if (kind === "clock_in") return isAfterHoursDept(ms, h, e.department);
+  const p = new Date(ms - PHX_OFFSET_MS), dow = p.getUTCDay(), mins = p.getUTCHours() * 60 + p.getUTCMinutes();   // an OUT: weekend, before the morning window, or past close + 1 h (the hard stop everyone else has)
+  return dow === 0 || dow === 6 || mins < h.open * 60 - OPEN_GRACE_MIN_187 - EARLY_MIN_205 || mins > h.close * 60 + 60; };
 
 // ===== Block 334 (Daniel 10/28 10:11, after the Tuesday-night lesson — Andrew and Christopher switched to Shop
 // time at 4, the clock closed them at 5, and at 9 PM their clock-OUT became an after-hours clock-IN): STAYING LATE.
@@ -1561,7 +1581,7 @@ function stayState334(nowMs, hrs, lastPunch, openSess, isOpenDay) {
   return { card: "none" };
 }
 // The per-request read for a Home: the last punch (any kind, with the correction stamps) and the open session.
-async function stayFor334(empId, hrs, known = null) {   // Block 373: `known` = the punch row just written — skips the last-punch read
+async function stayFor334(empId, hrs, known = null, flexOn389 = false) {   // Block 389: flex = no offer / recovery card   // Block 373: `known` = the punch row just written — skips the last-punch read
   try {
     const [lastRows, sessRows] = await Promise.all([
       known ? [known] : db(`clock_event?select=kind,line_id,claimed_at,reason,corrected_by,added_by,correction_note&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
@@ -1569,6 +1589,7 @@ async function stayFor334(empId, hrs, known = null) {   // Block 373: `known` = 
     ]);
     const nowMs = Date.now();
     const st = stayState334(nowMs, hrs, lastRows[0] || null, sessRows[0] || null, await isWorkDay(phxDate(nowMs)));
+    if (flexOn389 && (st.card === "offer" || st.card === "recover")) st.card = "none";   // Block 389: flexible hours — nothing to stay late for, no 5 PM cut to recover
     st.openStarted = Boolean(sessRows[0]) && new Date(sessRows[0].started_at).getTime() <= nowMs;   // the wrap-up prompt only once the evening has begun
     st.openStay = Boolean(sessRows[0]) && sessRows[0].reason === "Staying late" && new Date(sessRows[0].started_at).getTime() >= nowMs - 24 * 3600000;   // back from lunch after close = a plain clock-in, no questionnaire
     return st;
@@ -2110,7 +2131,12 @@ async function sweepForgottenClockOuts() {
     const latest = {};
     for (const ev of recent) if (!latest[ev.employee_id]) latest[ev.employee_id] = ev;
     const now = Date.now();
-    const hrsS = await shopHours();   // Q113: the sweep follows the CONFIGURED day end
+    const [hrsS, flexRows389] = await Promise.all([shopHours(),   // Q113: the sweep follows the CONFIGURED day end
+      db(`employee?select=id&flex_hours=is.true`).catch(() => [])]);   // Block 389: flexible-hours people close at in + 12 h / 11:59 PM
+    const flexSet389 = new Set((flexRows389 || []).map((r) => r.id));
+    // the day's first clock-in per flexible-hours person — from the same 400 rows, no extra read (Fable audit)
+    const flexFirst389 = {};
+    if (flexSet389.size) for (const r of recent) if (r.kind === "clock_in" && flexSet389.has(r.employee_id)) { const k = r.employee_id + "|" + phxDate(new Date(r.claimed_at).getTime()), t = new Date(r.claimed_at).getTime(); if (flexFirst389[k] === undefined || t < flexFirst389[k]) flexFirst389[k] = t; }
     // Block 334 (Daniel 10/28, the Tuesday-night lesson): an OPEN evening session is the signal that someone is
     // working late on purpose — whether they clocked in after close or tapped "Staying late" during the day. The
     // sweep reads it once here and uses it below in place of the punch-time guess (Andrew switched lines at
@@ -2145,7 +2171,7 @@ async function sweepForgottenClockOuts() {
       const mkt290 = MKT_LINES_290.has(Number(ev.line_id));
       // Block 334: an open evening session → the evening rule (session start + 8 h, never past 11:59 PM), no 5 PM hard stop
       const sess334 = openSess334[ev.employee_id];
-      const closeAt = mkt290 ? mid148 : Math.min(sess334 ? Math.max(sess334, inMs) + 8 * 3600000 : inMs >= end ? inMs + 8 * 3600000 : hardStop205, mid148);
+      const closeAt = mkt290 ? mid148 : (flexSet389.has(ev.employee_id) && !sess334) ? Math.min(Math.max((flexFirst389[ev.employee_id + "|" + phxDate(inMs)] || inMs) + FLEX_CAP_MS_389, inMs + FLEX_TAP_MS_389), mid148) : Math.min(sess334 ? Math.max(sess334, inMs) + 8 * 3600000 : inMs >= end ? inMs + 8 * 3600000 : hardStop205, mid148);
       if (now < closeAt + SWEEP_GRACE_MS) continue; // still plausibly working — leave it
       await db("clock_event", { method: "POST", body: JSON.stringify({
         employee_id: ev.employee_id, line_id: ev.line_id, kind: "clock_out_auto",
@@ -5138,7 +5164,7 @@ const clkData373 = async (empId, emp, known = null) => {
   // Block 106: Body + Build punch HERE — same Q112 after-hours
   // questionnaire and wrap-note the floor and warehouse get.
   const in92 = Boolean(lastC92 && lastC92.kind === "clock_in");
-  const ahNow92 = isAfterHoursDept(Date.now(), hrs92, emp.department);   // Block 195: dept-aware open
+  const ahNow92 = !flex389(emp) && isAfterHoursDept(Date.now(), hrs92, emp.department);   // Block 195: dept-aware open · Block 389: flexible hours = never after hours
   // Block 373: everything below needs only lastC92 + the cached hours — ONE wave (the home's prefetch hid the old chain; a punch answer has no prefetch)
   const body354 = emp.department === "Body Shop", cur354 = in92 ? Number(lastC92.line_id) : null;
   const [ahRe92, openAh92Rows, lastAh92Rows214, stay92, open345, on338, wl354] = await Promise.all([
@@ -5146,7 +5172,7 @@ const clkData373 = async (empId, emp, known = null) => {
     (ahNow92 && !in92) ? db(`pick_list_item?select=label&list_key=eq.after_hours_reason&retired=is.false&order=sort_order`) : [],
     in92 ? db(`after_hours_session?select=id&employee_id=eq.${empId}&ended_at=is.null&limit=1`) : [],
     (ahNow92 && !in92) ? db(`after_hours_session?select=reason&employee_id=eq.${empId}&order=started_at.desc&limit=1`) : [],   // Block 214/215: prefill last reason
-    stayFor334(empId, hrs92, known),   // Block 334
+    stayFor334(empId, hrs92, known, flex389(emp)),   // Block 334 · Block 389
     openSteps345(empId, lastC92, emp).catch(() => null),   // Block 345
     in92 ? onStep338(empId, lastC92, emp).catch(() => null) : null,   // Block 338 (H1)
     // Block 354: a Body Shop person sees the area switch; off Body, the stint's optional note
@@ -5165,7 +5191,7 @@ const clkData373 = async (empId, emp, known = null) => {
 const punchCard373 = async (asked, empId, row) => {
   if (asked !== true) return {};
   try {
-    const [emp] = await db(`employee?select=id,first_name,lines,department,role,must_change_pin,panel_prep&id=eq.${empId}`);   // the home's own read, byte-identical → the 60 s memory answers it
+    const [emp] = await db(`employee?select=id,first_name,lines,department,role,must_change_pin,panel_prep,flex_hours&id=eq.${empId}`);   // the home's own read, byte-identical → the 60 s memory answers it
     if (!emp || !DEPT_LINE373[emp.department]) return {};
     return { card373: clkCard373(emp, await clkData373(empId, emp, row)) };
   } catch (e) { console.error("punch card 373:", e && e.message); return {}; }
@@ -7821,6 +7847,7 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
       <div class="tcs293">
         IN <input type="time" id="tcct-${s.in.id}" value="${s.in.hhmm}" step="60" oninput="tccLit293(this)" style="font-size:1.05rem;padding:8px;background:#111;color:#fff;border:1px solid var(--line);border-radius:8px">
         ${s.out ? `OUT <input type="time" id="tcct-${s.out.id}" value="${s.out.hhmm}" step="60" oninput="tccLit293(this)" style="font-size:1.05rem;padding:8px;background:#111;color:#fff;border:1px solid var(--line);border-radius:8px">` : `<span style="color:#30d158;font-weight:700">— still on the clock</span>`}
+        ${s.in.flex389 || (s.out && s.out.flex389) ? `<span title="This person is on Flexible hours (People panel) — punches outside shop hours are normal for them, no after-hours approval" style="font-size:.8rem;color:#5eaeff;border:1px solid #5eaeff55;border-radius:6px;padding:2px 6px">flexible hours</span>` : ""}   <!-- Block 389 -->
         <button class="btn gray sv" style="padding:8px 16px;margin-top:0" onclick="tccSave('${d.ds}',[['${s.in.id}','${s.in.hhmm}']${s.out ? `,['${s.out.id}','${s.out.hhmm}']` : ""}],this,'${s.mids.join(",")}')">Save</button>
         ${s.out ? (s.midIds.length
           ? `<button class="btn rm" title="Takes this whole IN→OUT pair off the day (kept in the record, not deleted)" onclick="armR294(this,'${tcc12_293(s.in.hhmm)}–${tcc12_293(s.out.hhmm)}',()=>tccRemoveRun('${d.ds}','${[s.in.id, ...s.midIds, s.out.id].join(",")}',this,'${tcc12_293(s.in.hhmm)}–${tcc12_293(s.out.hhmm)}'))">Remove this IN/OUT</button>`
@@ -8868,7 +8895,8 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     <button class="b grn" onclick="addEmp(this)">Add + issue temp code</button>
     <span id="np-msg" style="font-size:.85rem;margin-left:6px"></span>
   </div>
-  <table><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Usual lines</th><th title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep</th><th></th><th></th><th></th></tr>
+  <div id="q389box" style="display:none;background:#10243a;border:1px solid #5eaeff66;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.92rem;line-height:1.45"></div>   <!-- Block 389 -->
+  <table><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Usual lines</th><th title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep<button type="button" class="q389" onclick="q389('pp')" aria-label="What does Panel prep do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th title="Flexible hours (Block 389): clocking in or out at ANY hour, ANY day is a normal punch for this person — no after-hours questions, no notices, nothing to approve. A forgotten clock-out still closes and gets flagged.">Flexible hours<button type="button" class="q389" onclick="q389('fx')" aria-label="What does Flexible hours do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th></th><th></th><th></th></tr>
   ${emps.map((e) => `<tr class="${e.active ? "" : "off"}">
     <td><b>${e.first_name} ${e.last_name}</b></td>
     <td><select id="d-${e.id}">${DEPTS.map((d) => `<option ${e.department === d ? "selected" : ""}>${d}</option>`).join("")}</select></td>
@@ -8876,6 +8904,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     <td><select id="p-${e.id}">${[["hourly", "Hourly"], ["salary", "Salary"], ["na", "Owner — n/a"]].map(([pv, pl]) => `<option value="${pv}" ${(e.pay_type || "hourly") === pv ? "selected" : ""}>${pl}</option>`).join("")}</select></td>   <!-- Block 200: hourly people are payroll; salary/owner stay OFF the Pay Worksheet totals -->
     <td>${e.department === "Production" ? `<input class="ln" id="l-${e.id}" value="${(e.lines || []).join(",")}" placeholder="1,2">` : '<span style="opacity:.35">—</span>'}</td>
     <td style="text-align:center"><input type="checkbox" id="pp-${e.id}" ${e.panel_prep ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Panel prep — laser-stripping from the warehouse page"></td>   <!-- Block 301 -->
+    <td style="text-align:center"><input type="checkbox" id="fx-${e.id}" ${e.flex_hours ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Flexible hours — any hour, any day is a normal punch (no after-hours approval)"></td>   <!-- Block 389 -->
     <td><button class="b" onclick="saveEmp('${e.id}',this)">Save</button></td>
     <td><button class="b ${e.active ? "" : "grn"}" onclick="arm(this,()=>setActive('${e.id}',${e.active ? "false" : "true"},this))">${e.active ? "Deactivate" : "Reactivate"}</button></td>
     <td><button class="b ${e.must_change_pin ? "grn" : ""}" onclick="arm(this,()=>resetPin('${e.id}',this))">${e.must_change_pin && e.temp_pin ? `Temp: ${e.temp_pin}` : (e.pin_hash ? "Reset PIN" : "No PIN yet")}</button></td>
@@ -9142,13 +9171,15 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
       department: v("np-d"), role: v("np-r"),
       lines: v("np-l") ? v("np-l").split(",").map(Number) : [] }, btn);
   }
+  function q389(k){ var d = document.getElementById("q389box"); if (!d) return; var T = { pp: "Panel prep — tick this for anyone who laser-strips panels. They get the Prep panels buttons (start, pause, finish) on the warehouse page for any cab. Admins can always do it.", fx: "Flexible hours — tick this for someone whose schedule is different from the shop’s, like a part-timer who starts at 5 AM. They clock in and out at any hour, any day, as a normal shift: no after-hours questions, no notices to admins, nothing to approve. If they forget to clock out, the clock still closes it and flags it for accounting. Tick or untick, then Save on that row." }; if (d.style.display !== "none" && d.dataset.k === k) { d.style.display = "none"; return; } d.dataset.k = k; d.textContent = T[k] || ""; d.style.display = "block"; }
   function saveEmp(id, btn){
     // Block 183: the lines box only renders for Production rows — reading it
     // unconditionally threw for every other department and killed the Save
     // silently (found live: moving Body Shop -> manager did nothing).
     const le183 = document.getElementById("l-"+id);
     const pp301 = document.getElementById("pp-"+id);
-    post("/api/admin/employee", { id, department: v("d-"+id), role: v("r-"+id), pay_type: v("p-"+id), panel_prep: pp301 ? pp301.checked : undefined,   // Block 301
+    const fx389 = document.getElementById("fx-"+id);
+    post("/api/admin/employee", { id, department: v("d-"+id), role: v("r-"+id), pay_type: v("p-"+id), panel_prep: pp301 ? pp301.checked : undefined, flex_hours: fx389 && fx389.checked !== fx389.defaultChecked ? fx389.checked : undefined, flex_was: fx389 ? fx389.defaultChecked : undefined,   // Block 301 · Block 389 (sent only when the box was changed here; flex_was = the box as the page drew it)
       lines: le183 ? le183.value.split(",").map(s=>Number(s.trim())).filter(n=>n>0) : [] }, btn); }
   function setActive(id, to, btn){ post("/api/admin/employee", { id, active: to === "true" || to === true }, btn); }
   // Q114: reset now ISSUES a temp code (the old reset opened the Q68 hole).
@@ -15504,13 +15535,19 @@ async function notify(eventType, intendedIds, title, bodyText, link, opts226) {
     const wants117 = (id, ch) => { const pp = prefs117[id]; if (ch === "push" && inspectPunch184 && pp && pp.role === "manager") return true; if (ownerQuiet226(pp)) return false; return !pp || pp["notify_" + ch] !== false; };
     const pushT117 = bellOnly225 ? [] : targets.filter((id) => wants117(id, "push"));
     let status = "sandbox_no_target", sent = 0;
+    // Block 389 (12/1 audit): the log used to stamp ONE status on EVERY intended person — Rob + Kerry read "push sent / sms sent"
+    // for Ryan's 5:09 AM punch because Daniel's phone got it (they got nothing; owner-quiet held). Now each person's row says
+    // what THAT person got: sent / failed / no_subscription / muted (and sandbox_no_target in the sandbox). The bell is unchanged.
+    const pushBy389 = {};
+    for (const id of targets) pushBy389[id] = pushT117.includes(id) ? "no_subscription" : "muted";
     if (targets.length && !pushT117.length) status = "muted";
     if (pushT117.length && VAPID_PUB && VAPID_PRIV) {
-      const subs = await db(`push_subscription?select=id,endpoint,p256dh,auth&active=is.true&employee_id=in.(${pushT117.join(",")})`);
+      const subs = await db(`push_subscription?select=id,employee_id,endpoint,p256dh,auth&active=is.true&employee_id=in.(${pushT117.join(",")})`);
       const payload = { title: sandbox ? `[TEST] ${title}` : title,
         body: sandbox ? `${bodyText}\n(Build test — would have gone to: ${names})` : bodyText,
         url: link || "/home" };
-      for (const s of subs) { try { const st = await sendPush(s, payload); if (st < 300) sent++; } catch (e) {} }
+      for (const s of subs) { let ok389 = false; try { const st = await sendPush(s, payload); if (st < 300) { sent++; ok389 = true; } } catch (e) {}
+        if (s.employee_id in pushBy389) pushBy389[s.employee_id] = ok389 ? "sent" : (pushBy389[s.employee_id] === "sent" ? "sent" : "failed"); }
       status = sent ? "sent" : (subs.length ? "failed" : "no_subscription");
     }
     // Block 116: EMAIL + SMS ride the same chokepoint — same sandbox, same
@@ -15528,27 +15565,32 @@ async function notify(eventType, intendedIds, title, bodyText, link, opts226) {
         const body116 = (sandbox ? `${bodyText}\n(Build test — would have gone to: ${names})` : bodyText)
           + `\n\nOpen: https://shopboard.premierstreetrod.com${link || "/home"}`;
         let emailStatus = null, smsStatus = null;
+        const emailBy389 = {}, smsBy389 = {};   // Block 389: each person's own result (was one status for everyone)
         for (const p of ppl116) {
+          if (emailOn && EMAIL_READY) emailBy389[p.id] = !wants117(p.id, "email") ? "muted" : !p.email ? "no_address" : null;
+          if (smsOn && SMS_READY) smsBy389[p.id] = !wants117(p.id, "sms") ? "muted" : !p.mobile ? "no_number" : null;
           if (emailOn && EMAIL_READY && p.email && wants117(p.id, "email")) {
-            try { await sendEmail116(p.email, subj116, body116); emailStatus = "sent"; }
-            catch (e) { if (emailStatus !== "sent") emailStatus = "failed"; }
+            try { await sendEmail116(p.email, subj116, body116); emailStatus = "sent"; emailBy389[p.id] = "sent"; }
+            catch (e) { if (emailStatus !== "sent") emailStatus = "failed"; emailBy389[p.id] = "failed"; }
           }
           if (smsOn && SMS_READY && p.mobile && wants117(p.id, "sms")) {
-            try { await sendSms116(p.mobile, (subj116 + " — " + bodyText).slice(0, 300)); smsStatus = "sent"; }
-            catch (e) { if (smsStatus !== "sent") smsStatus = "failed"; }
+            try { await sendSms116(p.mobile, (subj116 + " — " + bodyText).slice(0, 300)); smsStatus = "sent"; smsBy389[p.id] = "sent"; }
+            catch (e) { if (smsStatus !== "sent") smsStatus = "failed"; smsBy389[p.id] = "failed"; }
           }
         }
         if (emailOn && EMAIL_READY && !emailStatus) emailStatus = "no_address";
         if (smsOn && SMS_READY && !smsStatus) smsStatus = "no_number";
+        // Block 389: in the sandbox the targets are the sandbox person, not the intended — keep the old batch status there
+        const per389 = (by, id, batch) => sandbox ? batch : (by[id] || batch);
         const rows116 = [];
-        if (emailStatus) rows116.push(...intended.map((id) => ({ event_type: eventType, intended_employee_id: id, channel: "email", title, body: bodyText, link: link || null, sandboxed: sandbox, status: emailStatus })));
-        if (smsStatus) rows116.push(...intended.map((id) => ({ event_type: eventType, intended_employee_id: id, channel: "sms", title, body: bodyText, link: link || null, sandboxed: sandbox, status: smsStatus })));
+        if (emailStatus) rows116.push(...intended.map((id) => ({ event_type: eventType, intended_employee_id: id, channel: "email", title, body: bodyText, link: link || null, sandboxed: sandbox, status: per389(emailBy389, id, emailStatus) })));
+        if (smsStatus) rows116.push(...intended.map((id) => ({ event_type: eventType, intended_employee_id: id, channel: "sms", title, body: bodyText, link: link || null, sandboxed: sandbox, status: per389(smsBy389, id, smsStatus) })));
         if (rows116.length) await db("notification_log", { method: "POST", body: JSON.stringify(rows116) });
       })().catch(() => { /* channel trouble never breaks the floor */ });
     }
     await db("notification_log", { method: "POST", body: JSON.stringify(intended.map((id) => ({
       event_type: eventType, intended_employee_id: id, channel: "push", title, body: bodyText,
-      link: link || null, sandboxed: sandbox, status }))) });   // Block 233: link stored -> the bell card is tappable (migration 0056)
+      link: link || null, sandboxed: sandbox, status: (!sandbox && bellOnly225) ? "bell_only" : (!sandbox && pushBy389[id]) || status }))) });   // Block 389: per person   // Block 233: link stored -> the bell card is tappable (migration 0056)
   } catch (e) { /* never break the floor over a notification */ }
 }
 // The warehouse crew, resolved fresh each event (roster changes stick).
@@ -15989,7 +16031,7 @@ const handleRequest355 = async (req, res) => {
     if (url.pathname === "/home") {
       const empId = await liveSession(req);
       if (!empId) { res.writeHead(302, { Location: "/login" }); return res.end(); }
-      const [emp] = await db(`employee?select=id,first_name,lines,department,role,must_change_pin,panel_prep&id=eq.${empId}`);   // Block 165: id rides along · Block 301: panel_prep flag — the cab screen's "started by mistake? undo" compares emp.id to the step's starter (v164 shipped without it, so the link never rendered for the starter — Daniel caught it live)
+      const [emp] = await db(`employee?select=id,first_name,lines,department,role,must_change_pin,panel_prep,flex_hours&id=eq.${empId}`);   // Block 165: id rides along · Block 301: panel_prep flag — the cab screen's "started by mistake? undo" compares emp.id to the step's starter (v164 shipped without it, so the link never rendered for the starter — Daniel caught it live)
       if (!emp) { res.writeHead(302, { Location: "/login" }); return res.end(); }
       // Q114: a temporary code gets you exactly one place — the change-PIN screen.
       if (emp.must_change_pin) { res.writeHead(302, { Location: "/change-pin" }); return res.end(); }
@@ -16017,10 +16059,10 @@ const handleRequest355 = async (req, res) => {
         // home screen — an evening warehouse punch-in was flatly denied. Same
         // three questions, same claim-then-confirm, now on this surface too.
         const clockedInW106 = Boolean(lastW && lastW.kind === "clock_in");
-        const ahNowW = isAfterHoursDept(Date.now(), hrsW212, "Warehouse");   // Block 195: warehouse runs from 6
+        const ahNowW = !flex389(emp) && isAfterHoursDept(Date.now(), hrsW212, "Warehouse");   // Block 195: warehouse runs from 6 · Block 389: flexible hours
         // Block 368 (speed): the help cards and the stay-late card ride the SAME round as the after-hours reads (they were one after another)
         const helpP368 = Promise.all([openSteps345(empId, lastFull301, emp).catch(() => null), clockedInW106 ? onStep338(empId, lastFull301, emp).catch(() => null) : null]);
-        const stayP368 = stayFor334(empId, hrsW212).then((v) => ({ v }), (e) => ({ e }));   // settled now, thrown at its await below — never an unhandled rejection
+        const stayP368 = stayFor334(empId, hrsW212, null, flex389(emp)).then((v) => ({ v }), (e) => ({ e }));   // settled now, thrown at its await below — never an unhandled rejection
         const [ahReasW, openAhWRows, lastAhWRows214] = await Promise.all([
           // Block 215: the approver roster fetch is gone with the question.
           (ahNowW && !clockedInW106) ? db(`pick_list_item?select=label&list_key=eq.after_hours_reason&retired=is.false&order=sort_order`) : [],
@@ -16214,7 +16256,7 @@ const handleRequest355 = async (req, res) => {
       const other = allLines.filter((l) => !(emp.lines || []).includes(l.id));
       // Q112: outside shop hours the clock-in screen collects governance,
       // and an open after-hours session makes the wrap-up note required.
-      const ahNow = isAfterHours(Date.now());
+      const ahNow = !flex389(emp) && isAfterHours(Date.now());   // Block 389: flexible hours = the plain clock-in
       // Block 212 (v201 SPEED): the clock screen's six reads in one round trip
       // (the time-off reason list is tiny — fetched alongside, applied only
       // when the toggle is on, same result as before).
@@ -16277,7 +16319,7 @@ const handleRequest355 = async (req, res) => {
             ago: isRw && b.rework_assigned_at ? agoWords321(b.rework_assigned_at) : "", on: st.on.map((p) => p.name), hours: st.hours });
         }
       } catch (e321) { console.error("fix box:", e321.message); back321 = []; }
-      const stay334h = await stayFor334(empId, await shopHours());   // Block 334: Staying late / recovery card
+      const stay334h = await stayFor334(empId, await shopHours(), null, flex389(emp));   // Block 334: Staying late / recovery card
       req.__kl385 = await kl385P; return send(200, "text/html; charset=utf-8", await with369(   // Block 369: + the production manager's options strip
         homePage(emp, { clockedIn, lineName, lineId: last ? last.line_id : 0 }, usual, other, reasons,
           { now: ahNow && !stay334h.openStay, reasons: ahReasonRows.map((r) => r.label), open: Boolean(openAh) && stay334h.openStarted,
@@ -16436,7 +16478,7 @@ const handleRequest355 = async (req, res) => {
         db(`clock_event?select=kind,line_id&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
         db(`line?select=manually_closed,down_today&id=eq.${line_id}`),
         shopHours(),
-        db(`employee?select=department&id=eq.${empId}`),   // Block 195: warehouse clocks in from 6
+        db(`employee?select=department,flex_hours&id=eq.${empId}`),   // Block 195: warehouse clocks in from 6 · Block 389: + the flexible-hours switch
       ]);
       const [already] = alreadyRows299;
       if (already && already.kind === "clock_in") {
@@ -16462,9 +16504,10 @@ const handleRequest355 = async (req, res) => {
       const inAtMs = new Date(claimed_at || Date.now()).getTime();
       const [meDep195] = meDepRows299;   // Block 299: hrsIn + department read in the wave above
       // Block 334: back from lunch after close with a live Staying-late session → a plain clock-in (the evening is already on the record)
-      const stayOpen334 = isAfterHoursDept(inAtMs, hrsIn, meDep195 && meDep195.department)
+      const ahIn389 = !flex389(meDep195) && isAfterHoursDept(inAtMs, hrsIn, meDep195 && meDep195.department);   // Block 389: a flexible-hours person's punch is never after hours
+      const stayOpen334 = ahIn389
         ? (await db(`after_hours_session?select=id&employee_id=eq.${empId}&ended_at=is.null&reason=eq.Staying%20late&started_at=gte.${new Date(inAtMs - 24 * 3600000).toISOString()}&limit=1`)).length > 0 : false;
-      if (isAfterHoursDept(inAtMs, hrsIn, meDep195 && meDep195.department) && !stayOpen334) {
+      if (ahIn389 && !stayOpen334) {
         // Block 214 (Daniel): typed PLAN optional. Block 215 (Daniel, Monday):
         // the "who approved it" question is GONE too — "Ross would and is
         // basically the only authority... admin can just approve or deny on
@@ -17448,12 +17491,15 @@ const handleRequest355 = async (req, res) => {
       // Block 321: a Body send-back (rework) is started the same way as a fix job — one tap.
       if (!fb || (fb.state !== "fix_job" && fb.state !== "rework"))
         return json(400, { ok: false, error: "That fix isn't open anymore — refresh" });
-      const [lastF] = await db(`clock_event?select=kind,line_id,claimed_at,fix_build_id&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`);
+      const [[lastF], [meF389]] = await Promise.all([   // Block 389: + the flexible-hours switch, side by side
+        db(`clock_event?select=kind,line_id,claimed_at,fix_build_id&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
+        db(`employee?select=flex_hours&id=eq.${empId}`).catch(() => []),
+      ]);
       const whenF = new Date(claimed_at || Date.now());
       if (!lastF || lastF.kind !== "clock_in") {
         // Block 321: not on the clock (morning, or back from lunch) — the tap clocks you in
         // ONTO the fix, during shop hours. After hours keeps its own governed clock-in.
-        if (isAfterHours(whenF.getTime())) return json(400, { ok: false, error: "It's after hours — clock in first (the after-hours clock-in), then tap the fix" });
+        if (!flex389(meF389) && isAfterHours(whenF.getTime())) return json(400, { ok: false, error: "It's after hours — clock in first (the after-hours clock-in), then tap the fix" });
         await db("clock_event", { method: "POST", body: JSON.stringify({
           employee_id: empId, line_id: FIX_LINE_ID, kind: "clock_in", fix_build_id: build_id, claimed_at: whenF.toISOString() }) });
         await db(`employee?id=eq.${empId}`, { method: "PATCH", body: JSON.stringify({ focus_build_id: build_id }) });
@@ -18353,7 +18399,7 @@ const handleRequest355 = async (req, res) => {
         db(`after_hours_session?select=id,employee_id,line_id,approved_by,reason,plan,wrap_note,started_at,ended_at,confirmed_by,signed_off_by&signed_off_by=is.null&declined_by=is.null&order=started_at.desc&limit=20`),
         db(`feature_toggle?select=enabled&key=eq.manager_line_control`),
         db(`pick_list_item?select=label&list_key=eq.line_down_reason&retired=is.false&order=sort_order`),
-        db(`employee?select=id,first_name,last_name,department,lines,pay_type&active=is.true&order=first_name`),   // Block 189/200: dept + usual lines + pay_type ride along
+        db(`employee?select=id,first_name,last_name,department,lines,pay_type,flex_hours&active=is.true&order=first_name`),   // Block 189/200: dept + usual lines + pay_type ride along · Block 389: + flex_hours (the timecard tag)
         db("employee?select=id,first_name"),
         db(`time_off_request?select=id,employee_id,start_date,end_date,reason,request_note&status=eq.pending&order=start_date`),
         db(`time_off_request?select=employee_id,start_date,end_date,reason&status=eq.approved&end_date=gte.${phxDate(Date.now())}&order=start_date&limit=40`),
@@ -18614,7 +18660,8 @@ const handleRequest355 = async (req, res) => {
             const stints = [], orphans = [];
             let openIn191 = null;
             for (const p of byDay191[ds] || []) {
-              const t = { id: p.id, hhmm: phxHHMM(p.claimed_at), kind: p.kind, at: p.claimed_at, rsn: p.reason || "" };
+              const t = { id: p.id, hhmm: phxHHMM(p.claimed_at), kind: p.kind, at: p.claimed_at, rsn: p.reason || "",
+                flex389: flexTag389((tcEmps || []).find((e) => e.id === tcEmpSel), new Date(p.claimed_at).getTime(), hrs133, p.kind) };   // Block 389: outside shop hours on flexible hours
               if (p.kind === "clock_in") { if (openIn191) orphans.push(openIn191); openIn191 = t; }
               else if (openIn191) { stints.push({ in: openIn191, out: t }); openIn191 = null; }
               else orphans.push(t);
@@ -21057,7 +21104,7 @@ self.addEventListener("notificationclick", (e) => {
       // (same queries verbatim; only the awaiting moved).
       const today = phxDate(Date.now());
       const [emps, tmpls, toggles, cabRows, allNums, hrsAdmin, pickRows, products, calDays, ntRows, ahRowsA] = await Promise.all([
-        db("employee?select=id,first_name,last_name,role,department,lines,active,pin_hash,temp_pin,must_change_pin,mobile,email,notify_push,notify_sms,notify_email,pay_type,panel_prep&order=active.desc,first_name"),   // Block 200: pay_type feeds the People panel · Block 301: panel_prep
+        db("employee?select=id,first_name,last_name,role,department,lines,active,pin_hash,temp_pin,must_change_pin,mobile,email,notify_push,notify_sms,notify_email,pay_type,panel_prep,flex_hours&order=active.desc,first_name"),   // Block 200: pay_type feeds the People panel · Block 301: panel_prep
         db("build_template?select=id,family&order=family"),
         db("feature_toggle?select=key,enabled&order=key"),
         // Q110: the cab-number editor works the OPEN cabs (upcoming through
@@ -21121,7 +21168,7 @@ self.addEventListener("notificationclick", (e) => {
     if (url.pathname === "/api/admin/employee" && req.method === "POST") {
       const [adminId, fail] = await requireAdmin(); if (fail) return fail;
       const p94 = await body(req);
-      const { id, department, role, lines, active, reset_pin, pay_type, panel_prep } = p94;   // Block 200: pay_type (hourly / salary / na) · Block 301: panel_prep
+      const { id, department, role, lines, active, reset_pin, pay_type, panel_prep, flex_hours, flex_was } = p94;   // Block 389: + flex_hours   // Block 200: pay_type (hourly / salary / na) · Block 301: panel_prep
       // Block 93 (owner-rep note 1): ADD a person from the console. Creates the
       // row + issues a temp passcode via the proven Q114 path (first sign-in
       // forces them to pick their own PIN). Lines only make sense for Production.
@@ -21172,8 +21219,14 @@ self.addEventListener("notificationclick", (e) => {
       // listed informationally only. Whitelisted — anything else is refused.
       if (pay_type !== undefined) { if (!["hourly", "salary", "na"].includes(pay_type)) return json(400, { ok: false, error: "Pay type must be Hourly, Salary, or Owner — n/a" }); patch.pay_type = pay_type; }
       if (panel_prep !== undefined) patch.panel_prep = Boolean(panel_prep);   // Block 301: the Panel prep switch, any number of people
+      // Block 389: the Flexible hours switch — audited only when it actually changes (Save sends it on every row save)
+      // (speed rule: no extra read — the page sends the switch ONLY when its box was changed (Fable audit: a stale page's other
+      // edits can't flip it), with the box as it drew it; a caller that sends no flex_was is audited every time)
+      const flexWas389 = flex_was === undefined ? null : Boolean(flex_was);
+      if (flex_hours !== undefined) patch.flex_hours = Boolean(flex_hours);
       await db(`employee?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(patch) });
       if (panel_prep !== undefined) logEvent("employee.panel_prep", adminId, { employee_id: id, on: Boolean(panel_prep) });
+      if (flex_hours !== undefined && flexWas389 !== Boolean(flex_hours)) logEvent("employee.flex_hours", adminId, { employee_id: id, on: Boolean(flex_hours), was: flexWas389 });
       // Deactivating someone still ON the clock used to leave their interval
       // open forever (risk sweep) — close it at the moment of deactivation.
       if (active === false) {
