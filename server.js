@@ -5647,7 +5647,11 @@ const supLane382 = () => `<div class="lane" id="supplies382" style="border-color
 // Fable audit (12/2): ONE billed rule for the report, the CSV and the move lock. A line is billed when ANY live bill on its order
 // covers its day AND the line hasn't changed since that bill. (Opus's rule looked only at the bill with the latest date — a
 // second, earlier-dated bill could never settle a re-opened line.) Returns the covering bill, or null.
-const SUP_BILL_DEPTS392 = ["Body Shop", "Build"];
+// Block 395 (Daniel 12/2 12:11): only BUILD supplies are billed (against a job number once the Build department exists). Body Shop
+// supplies are tracked against the ORDER number, never billed. Production is tracked only. SUP_ORDER_DEPTS395 = whose lines
+// belong on an order (so a Body Shop line with no order still waits in "Not on an order yet").
+const SUP_BILL_DEPTS392 = ["Build"];
+const SUP_ORDER_DEPTS395 = ["Body Shop", "Build"];
 const supBilledBy392 = (r, billsBy) => (r.build_id && SUP_BILL_DEPTS392.includes(r.department) && (billsBy[r.build_id] || []).find((x) => r.day <= x.through_day && Date.parse(r.updated_at || r.created_at) <= Date.parse(x.billed_at))) || null;
 const SUP_BACK_DAYS392 = 180;
 async function supReportData382(period, f) {
@@ -5747,7 +5751,7 @@ function supReportPage382(d, p, f, isAdmin) {
   // Production is tracked only), sees them BY PERSON, moves a line to the right order in two taps, and ticks "Billed through".
   // A line is billed when its day is on or before the tick's date AND it hasn't changed since the tick (a later move or fix
   // reads "new since billed" — nothing slips through). Lines on no order and not marked Shop wait in "Not on an order yet".
-  const BILL392 = ["Body Shop", "Build"];
+  const BILL392 = SUP_BILL_DEPTS392;   // Block 395: Build only
   const st392 = (r) => { if (!r.build_id) return r.shop_use ? "shop" : "loose"; if (!BILL392.includes(r.department)) return "tracked";
     return supBilledBy392(r, d.billsBy) ? "billed" : "tobill"; };
   const old392 = d.older || [];   // Fable audit: outstanding lines from before the period on screen (never billed ones)
@@ -5760,7 +5764,7 @@ function supReportPage382(d, p, f, isAdmin) {
   const who = (id) => { const x = d.empBy[id]; return x ? `${x.first_name || ""} ${(x.last_name || "").slice(0, 1)}.`.trim() : "?"; };
   let body = "";
   const looseAll392 = d.rows.concat(old392).filter((r) => st392(r) === "loose").sort((a, b) => String(a.day).localeCompare(String(b.day)));   // oldest first
-  const loose392 = looseAll392.filter((r) => BILL392.includes(r.department)), looseProd392 = looseAll392.length - loose392.length;   // the red list = lines that would be BILLED (Body Shop / Build); Production is tracked only
+  const loose392 = looseAll392.filter((r) => SUP_ORDER_DEPTS395.includes(r.department)), looseProd392 = looseAll392.length - loose392.length;   // the red list = lines that belong on an order (Body Shop: tracked by order · Build: billed) — Block 395; Production is tracked only
   const looseLane392 = (loose392.length ? `<div class="lane" style="border-color:#7a2a2a"><h3 style="margin-top:0">&#9888;&#65039; Not on an order yet <span class="muted" style="font-weight:400;font-size:.85rem">&middot; ${loose392.length} line${loose392.length === 1 ? "" : "s"} &middot; the app couldn't tell which cab, and the person didn't pick Shop &middot; move each to its order (or Shop)</span></h3>
     ${loose392.some((r) => d.suggest[r.id]) ? `<p style="margin:0 0 8px"><button class="ok392" onclick="mvAll392(this)">&#10003; Accept every suggestion (${loose392.filter((r) => d.suggest[r.id]).length})</button> <span class="muted" style="font-size:.85rem">a suggestion = the only cab that person worked that day</span></p>` : ""}
     <table><tr><th>Date</th><th>Who</th><th>Item</th><th class="num">Qty</th><th></th></tr>${loose392.map((r) => { const L = d.labelOf(r); return `<tr data-sug392="${d.suggest[r.id] ? r.id + ":" + d.suggest[r.id] : ""}"><td>${e(r.day)}</td><td>${e(who(r.employee_id))} <span class="muted">${e(r.department || "")}</span></td><td>${L.wi ? "&#9998; " : ""}${e(L.name)}</td><td class="num">${supQ382(r.qty)} ${e(L.unit)}</td><td style="white-space:nowrap">${mvB392(r.id, d.suggest[r.id])}<button class="fx382" onclick="mv392('${r.id}',this,{to:'shop'})">Shop use</button></td></tr>`; }).join("")}</table></div>` : "")
@@ -5773,11 +5777,11 @@ function supReportPage382(d, p, f, isAdmin) {
     body = looseLane392 + groups.map(([id, rs]) => { const tb = rs.filter((r) => st392(r) === "tobill"), bl = rs.filter((r) => st392(r) === "billed"), tr = rs.filter((r) => st392(r) === "tracked"), lb = d.lastBill[id], B = d.byB[id] || {};
       const lines = rs.map((r) => { const L = d.labelOf(r); return `<tr><td>${e(r.day)}</td><td>${e(who(r.employee_id))}</td><td>${e(r.department || "")}</td><td>${L.wi ? "&#9998; " : ""}${e(L.name)}</td><td class="num">${supQ382(r.qty)} ${e(L.unit)}</td><td>${chip392(st392(r))}</td><td>${st392(r) === "billed" ? "" : mvB392(r.id)}</td></tr>`; }).join("");
       return `<div class="lane" id="o392-${id}"><h3 style="margin-top:0">${e(cabName(id))} <span class="muted" style="font-weight:400;font-size:.85rem">&middot; ${B.shipped_at ? "shipped" : e(supWhere391(B))}</span>
-        <span style="float:right">${tb.length ? chip392("tobill") + ` <b>${tb.length}</b> line${tb.length === 1 ? "" : "s"}` : ""} ${lb ? `<span class="muted" style="font-size:.85rem">billed through ${e(lb.through_day)}${lb.note ? " &middot; " + e(lb.note) : ""}</span>` : ""}</span></h3>
+        <span style="float:right">${tb.length ? chip392("tobill") + ` <b>${tb.length}</b> line${tb.length === 1 ? "" : "s"}` : ""} ${lb ? `<span class="muted" style="font-size:.85rem">billed through ${e(lb.through_day)}${lb.note ? " &middot; " + e(lb.note) : ""}</span>${bl.length ? "" : ` <button class="lnk392" onclick="unbill392('${lb.id}',this)">Undo this bill</button>` /* Fable (395): a bill that covers no line now (Body Shop is tracked) can still be undone */}` : ""}</span></h3>
         ${tb.length ? `<div class="sub392">To bill${tb.some(isOld392) ? ` <span class="muted" style="font-weight:400">&middot; includes ${tb.filter(isOld392).length} line${tb.filter(isOld392).length === 1 ? "" : "s"} from before this period (back to ${e(tb.reduce((a, r) => (r.day < a ? r.day : a), tb[0].day))})</span>` : ""}</div>${itemTable(tb)}
           <div class="bill392">Mark billed through <input type="date" id="bt392-${id}" value="${e(thr392)}" max="${e(today392)}"> <input id="bn392-${id}" placeholder="Coyote invoice # (optional)" style="width:190px"> <button class="ok392" onclick="bill392('${id}',this)">&#10003; Mark billed</button></div>` : ""}
         ${bl.length ? `<div class="sub392">&#10003; Billed${lb ? ` through ${e(lb.through_day)}` : ""} <span class="muted">(${bl.length} line${bl.length === 1 ? "" : "s"})</span>${lb ? ` <button class="lnk392" onclick="unbill392('${lb.id}',this)">Undo this bill</button>` : ""}</div>${itemTable(bl)}` : ""}
-        ${tr.length ? `<div class="sub392">Tracked only <span class="muted">&middot; Production &mdash; not billed</span></div>${itemTable(tr)}` : ""}
+        ${tr.length ? `<div class="sub392">Tracked only <span class="muted">&middot; ${e([...new Set(tr.map((r) => r.department || "Other"))].join(" + "))} &mdash; not billed</span></div>${itemTable(tr)}` : ""}
         <details><summary class="muted" style="cursor:pointer;margin-top:8px">Every line on this order (${rs.length})</summary><table><tr><th>Date</th><th>Who</th><th>Department</th><th>Item</th><th class="num">Qty</th><th></th><th></th></tr>${lines}</table></details></div>`; }).join("")
       + (() => { const sh = d.rows.filter((r) => st392(r) === "shop"); return sh.length ? `<div class="lane"><h3 style="margin-top:0">Shop use &mdash; not billed <span class="muted" style="font-weight:400;font-size:.85rem">&middot; picked on purpose</span></h3>${[...groupBy(sh, (r) => r.employee_id).entries()].map(([emp, rs]) => `<div class="sub392">${e(who(emp))} <span class="muted">(${rs.length})</span></div>${itemTable(rs)}`).join("")}</div>` : ""; })();
   } else if (f.view === "person") {   // Block 392: one lane per person — every line with its order and where it stands
@@ -9323,6 +9327,32 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   // Same sturdy pattern as the cockpit: plain global handlers, no dialogs.
   // Destructive taps use arm(): first tap arms the button, second fires.
   function arm(btn, fn){ if (btn.dataset.armed) { fn(); } else { btn.dataset.armed = "1"; const orig97 = btn.textContent; btn.textContent = "Sure? Tap again"; setTimeout(() => { btn.dataset.armed = ""; btn.textContent = orig97; }, 4000); } }
+  // Block 395 (Daniel 12/2 12:17 — Ross editing step hours / upgrade options): a Save reloads the page, and he landed somewhere
+  // else every time (the Build steps box is fetched AFTER the page loads, so the browser and the #steps hash both guessed).
+  // Before the reload: remember the row he was on (an element with an id in that row) and where it sat on the screen. After:
+  // wait for that row to exist again (the lazy box loads), then put it back at the same height. Fallback: the old scroll spot.
+  // Fable audit: (1) only ROW-level anchors count as found — the box itself exists before its rows do, and settling on it gave up
+  // a second too early on the live site; (2) hold the row in place until every lazy box has finished loading (one above it can
+  // still push the page down); (3) the moment he scrolls, taps or types, let go; (4) any reload of this page lands back, not
+  // only post() — the calendar and supplies boxes reload on their own.
+  var TAP395 = null; document.addEventListener("pointerdown", function(e){ TAP395 = e.target; }, true);   // iPad Safari never focuses a tapped button
+  function keep395(el){ try { el = el || TAP395 || document.activeElement; if (el && (!el.isConnected || !el.getClientRects().length)) el = null; var c = [];
+      var idOf = function (n) { return n ? (n.id ? n : n.querySelector && n.querySelector("[id]")) : null; };
+      var add = function (n) { if (n && n.id && !c.some(function (x) { return x.id === n.id; })) c.push({ id: n.id, top: n.getBoundingClientRect().top }); };
+      if (el && el.closest) { var row = el.closest("tr,.qrow,.row,li"); add(idOf(row)); if (el.id) add(el); if (row) { add(idOf(row.previousElementSibling)); add(idOf(row.nextElementSibling)); } }
+      sessionStorage.setItem("keep395", JSON.stringify({ c: c, y: window.scrollY, at: Date.now(), path: location.pathname })); } catch (e) {} }   // c = the row, then its neighbours (a retired row is gone after the reload)
+  window.addEventListener("pagehide", function(){ try { var k = JSON.parse(sessionStorage.getItem("keep395") || "null"); if (!k || Date.now() - k.at > 5000) keep395(); } catch (e) {} });
+  var KEEP395 = (function(){ try { var k = JSON.parse(sessionStorage.getItem("keep395") || "null"); sessionStorage.removeItem("keep395"); var nv = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+      if (!k || k.path !== location.pathname || Date.now() - k.at > 20000 || (nv && nv.type !== "reload")) return null; if ("scrollRestoration" in history) history.scrollRestoration = "manual"; return k; } catch (e) { return null; } })();
+  function land395(){ var k = KEEP395; if (!k) return; var over = false, ob = null, tick = null, t0 = Date.now(), hit = 0, EV = ["wheel", "touchstart", "pointerdown", "keydown"];
+    function at(){ for (var i = 0; i < (k.c || []).length; i++) { var a = document.getElementById(k.c[i].id); if (a && a.offsetParent) { var y = a.getBoundingClientRect().top + window.scrollY - k.c[i].top; if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y); return true; } } return false; }
+    function busy(){ for (var x in LAZY324) if (LAZY324[x] && LAZY324[x].loading) return true; return false; }
+    function end(){ if (over) return; over = true; if (ob) ob.disconnect(); clearInterval(tick); EV.forEach(function (n) { window.removeEventListener(n, end, true); }); KEEP395 = null; if ("scrollRestoration" in history) history.scrollRestoration = "auto"; }
+    function step(){ if (over) return; var late = Date.now() - t0 > 8000;
+      if (at()) { if (!hit) hit = Date.now(); if ((!busy() && Date.now() - hit > 500) || late) end(); }
+      else if (late || (!busy() && Date.now() - t0 > 1500)) { window.scrollTo(0, k.y); end(); } }   // the row never came back (another family, a hidden box) → the old scroll spot
+    EV.forEach(function (n) { window.addEventListener(n, end, true); });
+    ob = new MutationObserver(step); ob.observe(document.body, { childList: true, subtree: true }); tick = setInterval(step, 120); step(); }   /* end395 */
   async function post(url, payload, btn){
     if (btn) { btn.disabled = true; }
     try {
@@ -9333,7 +9363,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
         // does nothing" — the numbers re-render identical, so nothing LOOKS
         // different. Flash the win on the button itself, then refresh.
         if (btn) { btn.textContent = "\u2713 " + (out.note || "Saved"); btn.classList.add("grn"); }
-        setTimeout(() => location.reload(), out.note ? 2000 : 650); return;   // Block 375: a route can say what it did (unlink → which hours); give it time to be read
+        keep395(btn); setTimeout(() => location.reload(), out.note ? 2000 : 650); return;   // Block 395: land back on this row · Block 375: a route can say what it did (unlink → which hours); give it time to be read
       }
       showErrA(btn, out.error || "Something went wrong");
     } catch(e){ showErrA(btn, "Network hiccup — try again"); }
@@ -9440,7 +9470,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   function tot379(){ var h = 0, ch = 0; document.querySelectorAll('tr[data-t379]').forEach(function (r) { var i = r.querySelector("input.num"); var x = Number(i && i.value) || 0; h += x; if (r.getAttribute("data-a379")) ch += x; });
     var a = document.getElementById("tot379-h"); if (a) a.textContent = (Math.round(h * 10) / 10) + " h"; var c = document.getElementById("tot379-ch"); if (c) c.textContent = Math.round(ch * 10) / 10; }
   function moveStep(id, dir, btn){ post("/api/admin/step", { action: "move", id, dir }, btn); }
-  function retireStep(id){ post("/api/admin/step", { action: "retire", id }); }
+  function retireStep(id){ post("/api/admin/step", { action: "retire", id }, null); }
   function addOpt(tplId, btn){ post("/api/admin/option", { action: "add", template_id: tplId, match_text: v("op-new-text"), man_hours: Number(v("op-new-hrs")), day_no: 1 }, btn); }   // Block 283: days are gone — pick its anchor on the row after adding
   function saveOpt(id, btn){ var f282 = document.getElementById("op-f-"+id);
     post("/api/admin/option", { action: "update", id, man_hours: Number(v("op-h-"+id)), day_no: Number(v("op-d-"+id)),
@@ -9577,7 +9607,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   function panelToggle324(id, open){ var body = document.getElementById("pbody324-" + id), btn = document.getElementById("pbtn324-" + id); if (!body) return; if (open == null) open = body.style.display === "none"; body.style.display = open ? "" : "none"; if (btn) btn.innerHTML = open ? "&#9662; Close" : "&#9656; Open"; panelRemember324(id, open); if (open && !LAZY324[id] && document.getElementById(id).getAttribute("data-lazy")) panelLoad324(id, ""); }
   // Block 324: the Build-steps family links switch the family inside the open box (no page reload); the URL keeps tpl so a reload after Save lands on the same family.
   function stepsFamily324(tpl){ LAZY324.steps = null; var u = new URL(location.href); u.searchParams.set("tpl", tpl); u.hash = "steps"; history.replaceState(null, "", u.toString()); panelLoad324("steps", "&tpl=" + encodeURIComponent(tpl)); }
-  function panelFromHash324(){ var id = (location.hash || "").replace("#", ""); if (!id) return; var d = document.getElementById("setup154"); if (id === "setup154" && d) { d.open = true; return; } if (document.getElementById("pbody324-" + id)) { panelToggle324(id, true); var inside = document.getElementById(id) && document.getElementById(id).closest("details"); if (inside) inside.open = true; setTimeout(function(){ var el = document.getElementById(id); if (el) el.scrollIntoView({ block: "start" }); }, 30); } }
+  function panelFromHash324(){ var id = (location.hash || "").replace("#", ""); if (!id) return; var d = document.getElementById("setup154"); if (id === "setup154" && d) { d.open = true; return; } if (document.getElementById("pbody324-" + id)) { panelToggle324(id, true); var inside = document.getElementById(id) && document.getElementById(id).closest("details"); if (inside) inside.open = true; setTimeout(function(){ var el = document.getElementById(id); if (el && !KEEP395) el.scrollIntoView({ block: "start" }); }, 30); } }
   (function fold324(){
     var remembered = panelOpenSet324();
     var panels = document.querySelectorAll(".panel");
@@ -9599,6 +9629,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     }
     panelFromHash324();
     window.addEventListener("hashchange", panelFromHash324);
+    land395();   // Block 395: after the boxes are folded/opened as remembered
   })();
 </script></body></html>`;
 
@@ -22317,7 +22348,7 @@ self.addEventListener("notificationclick", (e) => {
           const lines = [...m.values()].sort((a, b) => SUP_DEPT_ORDER382.indexOf(a.dep) - SUP_DEPT_ORDER382.indexOf(b.dep) || a.L.sort - b.L.sort || a.L.name.localeCompare(b.L.name));
           out = ["Department,P#,Item,Unit,Quantity,From,To"].concat(lines.map((x) => [x.dep, x.L.pnum, (x.L.wi ? "(write-in) " : "") + x.L.name, x.L.unit, supQ382(x.q), period.from, period.to].map(c).join(","))).join("\n");
         } else {
-          const stC392 = (r) => { if (!r.build_id) return r.shop_use ? "Shop use" : "Not on an order"; if (!["Body Shop", "Build"].includes(r.department)) return "Tracked only"; const lb = supBilledBy392(r, d.billsBy); return lb ? "Billed through " + lb.through_day : "To bill"; };
+          const stC392 = (r) => { if (!r.build_id) return r.shop_use ? "Shop use" : "Not on an order"; if (!SUP_BILL_DEPTS392.includes(r.department)) return "Tracked only"; const lb = supBilledBy392(r, d.billsBy); return lb ? "Billed through " + lb.through_day : "To bill"; };
           out = ["Date,Employee,Department,Cab,P#,Item,Unit,Quantity,Correction note,Customer,Billing"].concat(d.rows.map((r) => { const L = d.labelOf(r); return [r.day, who(r.employee_id), r.department || "", r.build_id ? cab(r.build_id) : (r.shop_use ? "Shop" : ""), L.pnum, (L.wi ? "(write-in) " : "") + L.name, L.unit, supQ382(r.qty), r.fix_reason || "", r.build_id && d.byB[r.build_id] ? d.byB[r.build_id].customer_name || "" : "", stC392(r)].map(c).join(","); })).join("\n");   // Block 392: + customer + billing (added at the END — existing columns unchanged)
         }
         const tag = `${period.from}_to_${period.to}${f.dept ? "_" + f.dept.replace(/\s+/g, "") : ""}`;
