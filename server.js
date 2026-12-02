@@ -1822,7 +1822,7 @@ function idleSinceStart332(ivs, startMs, endMs, hrs, isOpenDay) {
 // idle by department — production (on the line), Body, warehouse — plus Waiting to leave as its own number. Each
 // segment is the same Block 332 rule (open shop days, shop hours, one lunch hour a day, the union of punches on that
 // cab); the windows come from the event log so loops (a send-back, a fix) land in the right department.
-const LIFE_EVENTS_342 = ["build.production_complete", "build.rework_assigned", "build.fixjob_opened", "body.entered", "body.new_round", "body.done", "body.moved_to_build", "build.stage_moved", "wh.sent_back", "wh.step_done", "wh.step_reopened", "wh.shipped"];
+const LIFE_EVENTS_342 = ["build.production_complete", "build.rework_assigned", "build.fixjob_opened", "body.entered", "body.new_round", "body.done", "body.moved_to_build", "body.shipped_raw", "wh.to_build", "build.stage_moved", "wh.sent_back", "wh.step_done", "wh.step_reopened", "wh.shipped"];
 function lifeWindows342(b, evs, nowMs) {
   // evs: this cab's life events, ascending. Returns { prod: [{start,end}], fix: [...], body: [...], wh: [...], wait: [...], gone: ms|null }
   const W = { prod: [], fix: [], body: [], wh: [], wait: [], gone: null };
@@ -1833,7 +1833,8 @@ function lifeWindows342(b, evs, nowMs) {
     switch (e.event_type) {
       case "build.rework_assigned": clsAll(t); opn("prod", t); break;
       case "build.production_complete": cls("prod", t, { line: pl.line_id || b.line_id }); cls("fix", t); break;   // reviewer: the line AT THE TIME (a later fix may move the cab)
-      case "body.moved_to_build": clsAll(t); break;
+      case "body.moved_to_build": case "wh.to_build": clsAll(t); break;
+      case "body.shipped_raw": clsAll(t); opn("wh", t); break;   // Block 396: Body passed it to crating with no Body work
       case "build.stage_moved": clsAll(t); if (pl.to === "shipped") W.gone = t; else if (pl.to === "crating") opn("wh", t); else if (pl.to === "body") opn("body", t); break;   // reviewer: the admin Move is a hand-off too
       case "build.fixjob_opened": clsAll(t); opn("fix", t); break;
       case "body.entered": case "body.new_round": clsAll(t); opn("body", t); break;
@@ -4731,8 +4732,8 @@ const whPrepList337 = (builds, rows, lnName) => {
 function whFinishTab337(stats) {
   const esc = escH;
   const card = (s) => `<a class="bcard" href="/warehouse/${encodeURIComponent(s.b.order_number)}">
-    <div><span class="o">Order ${esc(s.b.order_number)}</span> <span class="m">${s.b.cab_number ? `Cab #${esc(s.b.cab_number)} · ` : ""}${esc(s.family || s.b.part_number || "")}${s.b.customer_name ? ` · ${esc(s.b.customer_name)}` : ""}</span> <span style="float:right">${whModeChip327(s)} ${whChip327(s)}</span></div>
-    <div class="s">${esc(s.status)}${s.b.body_done_at && !s.gone ? ` <span class="m">· in from Body ${esc(phxDate(new Date(s.b.body_done_at).getTime()))}</span>` : ""}</div>
+    <div><span class="o">Order ${esc(s.b.order_number)}</span> <span class="m">${s.b.cab_number ? `Cab #${esc(s.b.cab_number)} · ` : ""}${esc(s.family || s.b.part_number || "")}${s.b.customer_name ? ` · ${esc(s.b.customer_name)}` : ""}</span> <span style="float:right">${s.b.body_raw_at ? `<span class="chip" style="background:#2c2c2e;color:#e5e5ea">RAW</span> ` : ""}${whModeChip327(s)} ${whChip327(s)}</span></div>
+    <div class="s">${esc(s.status)}${s.b.body_done_at && !s.gone ? ` <span class="m">· in from Body${s.b.body_raw_at ? " raw (no Body work)" : ""} ${esc(phxDate(new Date(s.b.body_done_at).getTime()))}</span>` : ""}</div>
   </a>`;
   const todo = stats.filter((s) => !s.gone && !s.inBody && !(s.task && s.task.state === "complete"));
   const waiting = stats.filter((s) => !s.gone && s.task && s.task.state === "complete");
@@ -5505,7 +5506,7 @@ function supWho388(me, insToday) {
 // everything at Body · Production: the cabs on the lines · Build: cabs at Build). Three reads, side by side, inside the screen's
 // existing second wave. Build projects join this list with the Build Department (Block 387).
 const SUP_LIVE_Q391 = `build?select=id,order_number,customer_name,line_id,state,left_production_at,body_done_at,body_moved_to_build_at&started_at=not.is.null&shipped_at=is.null&state=neq.cancelled&order=started_at.desc&limit=80`;
-const supWhere391 = (b) => !b.left_production_at ? (b.line_id ? `Line ${b.line_id}` : "Production") : b.body_done_at ? "Warehouse" : b.body_moved_to_build_at ? "Build" : "Body";
+const supWhere391 = (b) => !b.left_production_at ? (b.line_id ? `Line ${b.line_id}` : "Production") : b.body_moved_to_build_at ? "Build" : b.body_done_at ? "Warehouse" : "Body";   // Fable (396): Build first — a cab kept in house from crating carries both stamps
 async function supChoiceData391(empId) {
   const day0 = new Date(phxDayStart(phxDate(Date.now()))).toISOString();
   const [ins, bo, live] = await Promise.all([
@@ -7102,9 +7103,9 @@ function kitSplitRows353(rows, lines) {
   return { keep, kit };
 }
 // Block 326: the BODY lane on the order page — admins and managers see every step, the hours, who, the photos' counts and the sign-out
-const bodyLane326 = (st, isAdmin) => { if (!st || (!st.total && !st.b.body_done_at && !st.b.body_moved_to_build_at)) return ""; const b = st.b;
+const bodyLane326 = (st, isAdmin) => { if (!st || (!st.total && !st.b.body_done_at && !st.b.body_moved_to_build_at)) return ""; const b = st.b;   /* Block 396: a raw cab says so */
   return `<div class="lane" style="border-color:#b09ae0">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><b>&#127912; BODY</b> ${bodyChip326(st)} <span style="opacity:.7;font-size:.9em">${st.hours} of ${st.allowed} h · ${st.done} of ${st.total} steps${b.left_production_at ? ` · entered ${escH(phxDate(new Date(b.left_production_at).getTime()))}` : ""}${b.body_done_at ? ` · done in primer ${escH(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && st.names[b.body_done_by] ? " — " + escH(st.names[b.body_done_by]) : ""}` : ""}</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><b>&#127912; BODY</b> ${bodyChip326(st)} <span style="opacity:.7;font-size:.9em">${st.hours} of ${st.allowed} h · ${st.done} of ${st.total} steps${b.left_production_at ? ` · entered ${escH(phxDate(new Date(b.left_production_at).getTime()))}` : ""}${b.body_raw_at ? ` · sent to crating raw ${escH(phxDate(new Date(b.body_raw_at).getTime()))}${b.body_raw_reason ? " — " + escH(b.body_raw_reason) : ""}` : ""}${b.body_done_at && !b.body_raw_at ? ` · done in primer ${escH(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && st.names[b.body_done_by] ? " — " + escH(st.names[b.body_done_by]) : ""}` : ""}</span></div>
     ${st.steps.map((t) => `<div style="padding:6px 0;border-top:1px solid var(--line);font-size:.95rem"><b>${t.step_no}. ${escH(t.name)}</b> <span style="opacity:.75">· ${t.hours} of ${Number(t.hours_allowed)} h · ${t.state === "complete" ? `done${t.completed_by && st.names[t.completed_by] ? " — " + escH(st.names[t.completed_by]) : ""}${t.completed_at ? " " + escH(phxDate(new Date(t.completed_at).getTime())) : ""}` : t.state === "in_progress" ? (t.on.length ? `${escH(t.on.map((o) => o.name).join(" + "))} on it` : "paused") : "not started"}</span></div>`).join("")}
     ${b.body_moved_to_build_at ? `<div style="padding:6px 0;border-top:1px solid var(--line)">Moved to the Build department ${escH(phxDate(new Date(b.body_moved_to_build_at).getTime()))}${b.body_build_reason ? ` — ${escH(b.body_build_reason)}` : ""}</div>` : ""}
     <div style="margin-top:6px"><a href="/body/${encodeURIComponent(b.order_number)}" style="color:#8e8e93">open the Body page</a>${isAdmin ? ` · <span style="opacity:.6">steps reopen from the Body page; hours are punches (Time corrections under the Manager console)</span>` : ""}</div>
@@ -9832,12 +9833,12 @@ async function ensureBodyTasks326(b, actorId, opts341) {
     if (!afterFix) return false;
     const curRows = have.filter((t) => Number(t.round || 1) === cur);
     if (curRows.every((t) => t.state === "not_started")) {   // reviewer: an untouched round is reused, not buried under a dead one
-      await db(`build?id=eq.${b.id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, wh_sent_back_at: null, wh_sent_back_by: null, wh_sent_back_reason: null, stage: null, body_moved_to_build_at: null }) });
+      await db(`build?id=eq.${b.id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, wh_sent_back_at: null, wh_sent_back_by: null, wh_sent_back_reason: null, stage: null, body_moved_to_build_at: null, body_raw_at: null, body_raw_by: null, body_raw_reason: null, build_dept_kind: null /* Fable (396): back in Body after a fix = not raw, not kept in house */ }) });
       logEvent("body.entered", actorId || null, { build_id: b.id, order_number: b.order_number, steps: 3, round: cur, reused: true });
       return false;
     }
     round = cur + 1;
-    await db(`build?id=eq.${b.id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, wh_sent_back_at: null, wh_sent_back_by: null, wh_sent_back_reason: null, stage: null, body_moved_to_build_at: null }) });   // reviewer: the sign-off's row may not carry stage — clear it outright
+    await db(`build?id=eq.${b.id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, wh_sent_back_at: null, wh_sent_back_by: null, wh_sent_back_reason: null, stage: null, body_moved_to_build_at: null, body_raw_at: null, body_raw_by: null, body_raw_reason: null, build_dept_kind: null /* Fable (396): back in Body after a fix = not raw, not kept in house */ }) });   // reviewer: the sign-off's row may not carry stage — clear it outright
     logEvent("body.new_round", actorId || null, { build_id: b.id, order_number: b.order_number, round, after_fix: true });
   }
   const [prod] = b.part_number ? await db(`product?select=family&part_number=eq.${encodeURIComponent(b.part_number)}`) : [null];
@@ -9870,7 +9871,7 @@ async function bodyStatus326(builds) {
     const cur = steps.find((t) => t.state === "in_progress") || steps.find((t) => t.state === "not_started");
     const onNames = steps.flatMap((t) => t.on.map((o) => o.name));
     const inFix = b.state === "rework" || b.state === "fix_job";
-    const status = b.body_moved_to_build_at ? "moved to the Build department" : b.body_done_at ? `done in primer ${phxDate(new Date(b.body_done_at).getTime())}` : inFix
+    const status = b.body_moved_to_build_at ? "moved to the Build department" : b.body_raw_at ? `sent to crating raw — no Body work ${phxDate(new Date(b.body_raw_at).getTime())}` : b.body_done_at ? `done in primer ${phxDate(new Date(b.body_done_at).getTime())}` : inFix
       ? "back in production for a fix" : !steps.length ? "no Body steps yet" : done === steps.length ? (bodyLocked339(b, steps) ? "sent back from crating — reopen the step it needs" : "all steps done — waiting for ✓ Done in primer")
       : steps.filter((t) => t.state === "in_progress").length > 1 ? (() => { const op = steps.filter((t) => t.state === "in_progress"), nm = [...new Set(op.flatMap((t) => t.on.map((o) => o.name)))];   // Block 349: steps 1 + 2 open together
           return `Steps ${op.map((t) => t.step_no).join(" + ")} open · ${op.map((t) => t.name).join(" + ")}${nm.length ? ` · ${nm.join(" + ")} on it` : " · paused"}`; })()
@@ -9888,7 +9889,7 @@ async function bodyLineAfter326(empId, me) {
   if (l && l !== 14) return l;
   return me && me.department === "Warehouse" ? 9 : me && me.department === "Build" ? 12 : SHOP_LINE_ID;
 }
-const bodyChip326 = (st) => st.b.body_moved_to_build_at ? `<span class="chip" style="background:#3a2f10;color:#ffd60a">Build department</span>` : st.b.body_done_at ? `<span class="chip ok">&#10003; Done in primer</span>` : st.inFix ? `<span class="chip" style="background:#3a1520;color:#ff8fa3">Back in production</span>` : st.done === st.total && st.total ? `<span class="chip" style="background:#173a2b;color:#5edb84">Steps done</span>` : st.steps.some((t) => t.state === "in_progress" && t.on.length) ? `<span class="chip" style="background:#10233a;color:#5eaeff">&#9881; In progress</span>` : st.done || st.steps.some((t) => t.state === "in_progress") ? `<span class="chip" style="background:#2c2c2e;color:#c7c7cc">&#9208; Paused</span>` : `<span class="chip unv">Waiting</span>`;
+const bodyChip326 = (st) => st.b.body_moved_to_build_at ? `<span class="chip" style="background:#3a2f10;color:#ffd60a">Build department</span>` : st.b.body_raw_at ? `<span class="chip" style="background:#2c2c2e;color:#e5e5ea">RAW &mdash; no Body work</span>` : st.b.body_done_at ? `<span class="chip ok">&#10003; Done in primer</span>` : st.inFix ? `<span class="chip" style="background:#3a1520;color:#ff8fa3">Back in production</span>` : st.done === st.total && st.total ? `<span class="chip" style="background:#173a2b;color:#5edb84">Steps done</span>` : st.steps.some((t) => t.state === "in_progress" && t.on.length) ? `<span class="chip" style="background:#10233a;color:#5eaeff">&#9881; In progress</span>` : st.done || st.steps.some((t) => t.state === "in_progress") ? `<span class="chip" style="background:#2c2c2e;color:#c7c7cc">&#9208; Paused</span>` : `<span class="chip unv">Waiting</span>`;
 const bodyCss326 = `<style>.bstep:target{outline:2px solid #30d158;box-shadow:0 0 0 4px rgba(48,209,88,.25)}
   .bcard{display:block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
   .bcard:active{filter:brightness(1.2)}
@@ -9920,7 +9921,7 @@ function bodyList326(stats, forHome) {
   return `<div id="bodylist326">
     <h2 style="margin:${forHome ? "18px" : "6px"} 0 6px">&#127912; Body <span style="opacity:.6;font-size:.6em;font-weight:400">— ${inBody.length} cab${inBody.length === 1 ? "" : "s"} in body</span></h2>
     ${inBody.length ? inBody.map(card).join("") : `<div class="lane" style="opacity:.6">Nothing in Body right now — the next cab appears here the moment production signs it off.</div>`}
-    ${fold("bdone326", "Done in primer — with the warehouse", doneL)}${fold("bbuild326", "Moved to the Build department", buildL)}
+    ${fold("bdone326", "Done in primer (or sent raw) — with the warehouse", doneL)}${fold("bbuild326", "Moved to the Build department", buildL)}
   </div>`;
 }
 const bodyHomePage326 = (emp, stats, clockedIn) => `<!doctype html>
@@ -9993,11 +9994,13 @@ const bodyCabPage326 = (emp, st, opts) => {
     <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
       <button class="b" onclick="var d=document.getElementById('bsb341');d.style.display=d.style.display==='none'?'':'none'">Send back to production…</button>
       <div id="bsb341" style="display:none;margin-top:6px"><input id="bsbr341" maxlength="140" placeholder="Why (required) — e.g. metal work on the left door" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#1c1c1e;color:#fff;font-size:16px"><button class="b red" style="margin-top:6px" onclick="arm(this,()=>bodyPost('/api/build/fixjob',{build_id:'${b.id}',kind:'kickback',reason:document.getElementById('bsbr341').value.trim()},this))">Send it back to production</button><div style="opacity:.6;font-size:.82rem;margin-top:4px">Opens a kickback fix job on its line — off the line, its own hours. After the fix and the sign-off the cab comes back through Body (a fresh round of the three steps).</div></div>   <!-- Block 341 (F2): right here, any cab in Body -->
+      ${!st.hours && st.steps.every((t) => t.state === "not_started") ? `<button class="b mv" onclick="var d=document.getElementById('braw396');d.style.display=d.style.display==='none'?'':'none'">No Body work — shipping raw…</button>
+      <div id="braw396" style="display:none;margin-top:6px"><input id="brr396" maxlength="140" placeholder="Note (optional) — e.g. customer wants it raw" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#1c1c1e;color:#fff;font-size:16px"><button class="b" style="margin-top:6px" onclick="arm(this,()=>bodyPost('/api/body/raw',{build_id:'${b.id}',reason:document.getElementById('brr396').value},this))">Send to crating — no Body work</button><div style="opacity:.6;font-size:.82rem;margin-top:4px">For a cab the customer wants raw: it skips the Body steps and goes straight to crating &amp; shipping. Only before any Body step has started.</div></div>` : ""}
       <button class="b mv" onclick="var d=document.getElementById('bbuild326');d.style.display=d.style.display==='none'?'':'none'">Moved to the Build department…</button>
       <div id="bbuild326" style="display:none;margin-top:6px"><input id="bbr326" maxlength="140" placeholder="Why (required) — e.g. customer upgraded to a full build" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#1c1c1e;color:#fff"><button class="b" onclick="arm(this,()=>bodyPost('/api/body/build',{build_id:'${b.id}',reason:document.getElementById('bbr326').value},this))">Mark moved to Build</button></div>
     </div>
   </div>` : ""}
-  ${b.body_done_at ? `<div class="lane"><b>&#10003; Done in primer</b> ${esc(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && st.names[b.body_done_by] ? ` — ${esc(st.names[b.body_done_by])}` : ""} · with the warehouse for crating &amp; shipping</div>` : ""}
+  ${b.body_raw_at ? `<div class="lane"><b>Shipped raw — no Body work</b> ${esc(phxDate(new Date(b.body_raw_at).getTime()))}${b.body_raw_by && st.names[b.body_raw_by] ? ` — ${esc(st.names[b.body_raw_by])}` : ""}${b.body_raw_reason ? ` · ${esc(b.body_raw_reason)}` : ""} · with the warehouse for crating &amp; shipping</div>` : ""}${b.body_done_at && !b.body_raw_at ? `<div class="lane"><b>&#10003; Done in primer</b> ${esc(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && st.names[b.body_done_by] ? ` — ${esc(st.names[b.body_done_by])}` : ""} · with the warehouse for crating &amp; shipping</div>` : ""}
   ${b.body_moved_to_build_at ? `<div class="lane"><b>Moved to the Build department</b> ${esc(phxDate(new Date(b.body_moved_to_build_at).getTime()))}${b.body_build_reason ? ` — ${esc(b.body_build_reason)}` : ""}</div>` : ""}
   <div id="bmsg326" class="msg err" style="text-align:center;margin-top:8px"></div>
   <script>${noteJs340}
@@ -10201,7 +10204,7 @@ async function whStatus327(builds, withChecks = false) {
 }
 // the finish-out list: every cab out of Body and not gone (oldest first), the cabs sent back (so the list says so), and the last 15 gone
 async function whFinishList327() {
-  const cols = "id,order_number,cab_number,part_number,coyote_root,customer_name,state,left_production_at,body_done_at,body_done_by,body_moved_to_build_at,shipped_at,shipped_by,ship_mode,stage,wh_sent_back_at,wh_sent_back_reason,wh_handling,wh_handling_by,wh_handling_at";
+  const cols = "id,order_number,cab_number,part_number,coyote_root,customer_name,state,left_production_at,body_done_at,body_done_by,body_raw_at,body_moved_to_build_at,shipped_at,shipped_by,ship_mode,stage,wh_sent_back_at,wh_sent_back_reason,wh_handling,wh_handling_by,wh_handling_at";
   // Block 359: + the cabs still IN BODY (so Eric can choose how they leave early) — a third read in the SAME parallel load, no extra wait
   const [here, gone, inBody] = await Promise.all([
     dbAll252(`build?select=${cols}&state=in.(production_complete,complete)&body_moved_to_build_at=is.null&shipped_at=is.null&or=(body_done_at.not.is.null,wh_sent_back_at.not.is.null)&order=body_done_at.asc.nullslast,left_production_at.asc.nullslast,id.asc`),
@@ -10459,8 +10462,8 @@ function whList327(stats, forHome) {
   const gone = stats.filter((s) => s.gone);
   const inBody359 = stats.filter((s) => s.inBody);   // Block 359
   const card = (s) => `<a class="bcard" href="/warehouse/${encodeURIComponent(s.b.order_number)}">
-    <div><span class="o">Order ${esc(s.b.order_number)}</span> <span class="m">${s.b.cab_number ? `Cab #${esc(s.b.cab_number)} · ` : ""}${esc(s.family || s.b.part_number || "")}${s.b.customer_name ? ` · ${esc(s.b.customer_name)}` : ""}</span> <span style="float:right">${whModeChip327(s)} ${whChip327(s)}</span></div>
-    <div class="s">${esc(s.status)}${s.b.body_done_at && !s.gone ? ` <span class="m">· in from Body ${esc(phxDate(new Date(s.b.body_done_at).getTime()))}</span>` : ""}</div>
+    <div><span class="o">Order ${esc(s.b.order_number)}</span> <span class="m">${s.b.cab_number ? `Cab #${esc(s.b.cab_number)} · ` : ""}${esc(s.family || s.b.part_number || "")}${s.b.customer_name ? ` · ${esc(s.b.customer_name)}` : ""}</span> <span style="float:right">${s.b.body_raw_at ? `<span class="chip" style="background:#2c2c2e;color:#e5e5ea">RAW</span> ` : ""}${whModeChip327(s)} ${whChip327(s)}</span></div>
+    <div class="s">${esc(s.status)}${s.b.body_done_at && !s.gone ? ` <span class="m">· in from Body${s.b.body_raw_at ? " raw (no Body work)" : ""} ${esc(phxDate(new Date(s.b.body_done_at).getTime()))}</span>` : ""}</div>
   </a>`;
   const fold = (id, title, list) => list.length ? `<div class="fold326" onclick="var b=document.getElementById('${id}');b.style.display=b.style.display==='none'?'':'none'">&#9656; ${title} (${list.length})</div><div id="${id}" style="display:none">${list.map(card).join("")}</div>` : "";
   return `<div id="whlist327">
@@ -10562,7 +10565,8 @@ const whCabPage327 = (emp, st, opts) => {
   <div style="opacity:.7;margin-bottom:8px">${b.cab_number ? `Cab #${esc(b.cab_number)} · ` : ""}${esc(st.family || b.part_number || "")}${b.customer_name ? ` · ${esc(b.customer_name)}` : ""} · <a href="/order/${encodeURIComponent(b.order_number)}" style="color:#8e8e93">order page</a></div>
   ${o.kit ? `<div class="lane" style="border-color:#3d6ea8;padding:12px"><div style="font-weight:800;letter-spacing:.03em;margin-bottom:4px">&#128230; KIT &mdash; ${esc(o.kit.lineName)}</div><div style="opacity:.7;font-size:.9rem;margin-bottom:8px">${o.kit.context}</div>${o.kit.html}<div class="msg err" id="err"></div></div>` : ""}
   ${o.owed ? whOwedLane344(b, o.owed, o.canAct) : ""}
-  ${o.kit && !b.body_done_at ? "" : `${bar352}${handlingLane359}${b.body_done_at ? `<div style="opacity:.6;font-size:.9rem;margin:-4px 0 6px;text-align:right">in from Body ${esc(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && nm(b.body_done_by) ? " — " + esc(nm(b.body_done_by)) : ""}</div>` : ""}
+  ${o.kit && !b.body_done_at ? "" : `${bar352}${handlingLane359}${b.body_raw_at ? `<div class="lane" style="border-color:#8e8e93;padding:8px 12px"><b>RAW</b> &mdash; no Body work, no primer: the customer wants it raw${b.body_raw_reason ? ` (${esc(b.body_raw_reason)})` : ""}.</div>` : ""}${b.body_done_at ? `<div style="opacity:.6;font-size:.9rem;margin:-4px 0 6px;text-align:right">in from Body ${esc(phxDate(new Date(b.body_done_at).getTime()))}${b.body_done_by && nm(b.body_done_by) ? " — " + esc(nm(b.body_done_by)) : ""}</div>` : ""}
+  ${b.body_moved_to_build_at ? `<div class="lane" style="border-color:#ffd60a"><b>Kept in house &mdash; Build department</b> ${esc(phxDate(new Date(b.body_moved_to_build_at).getTime()))}${b.body_build_reason ? ` &mdash; ${esc(b.body_build_reason)}` : ""} &middot; it is off the crating list. An admin can move it back from Order Tracking.</div>` : ""}
   ${st.back ? `<div class="lane" style="border-color:#ff8fa3"><b>Sent back to Body</b> ${b.wh_sent_back_at ? esc(phxDate(new Date(b.wh_sent_back_at).getTime())) : ""}${b.wh_sent_back_reason ? ` — ${esc(b.wh_sent_back_reason)}` : ""} · the cab comes back here when Body taps Done in primer again.</div>` : ""}
   ${(o.notes || []).some((n) => n.body_task_id) ? `<div class="lane" style="border-color:#bf5af2"><b>&#128221; Notes from Body</b> <span style="opacity:.6;font-size:.9rem">— what Isaac and Jason wrote on the steps</span>${noteList340((o.notes || []).filter((n) => n.body_task_id).map((n) => ({ ...n, note: `${(o.bodyStepNames || {})[n.body_task_id] ? (o.bodyStepNames || {})[n.body_task_id] + ": " : ""}${n.note}` })))}</div>` : ""}
   <div class="lane"><b>&#9745; Done-right check</b> <span style="opacity:.6;font-size:.9rem">— ${nChecked} of ${rows.length}${allChecked ? ` · <span style="color:#5edb84">&#10003; complete</span>` : stepDone ? ` · <span style="color:#ffd60a">step finished with items open — Reopen it above</span>` : stepStarted ? " · tick each one standing at the cab, then Save" : " · worked on the clock — tap ▶ Start above first"}</span>${o.canShip && !stepStarted && !st.gone && !st.back && t ? `<div style="opacity:.7;font-size:.85rem;margin-top:4px">Tap <b>&#9654; Start</b> at the top, then tick every item while the clock runs and Save. Finish waits for the last check.</div>` : ""}${can && !o.canShip && stepStarted ? `<div style="opacity:.6;font-size:.85rem;margin-top:4px">The check is the warehouse's — you can run the clock and tap Finish once their list is complete.</div>` : ""}${locked && o.isAdmin ? `<div style="margin-top:6px"><button class="b mv" onclick="arm(this,()=>whPost('/api/wh/unlock',{build_id:'${b.id}'},this))">Unlock the check (admin)</button></div>` : ""}${groups || `<div style="opacity:.6;margin-top:6px">No order lines came through for this cab.</div>`}</div>
@@ -10573,6 +10577,11 @@ const whCabPage327 = (emp, st, opts) => {
     <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
       <button class="b mv" onclick="var d=document.getElementById('wback327');d.style.display=d.style.display==='none'?'':'none'">Send back to Body…</button>
       <div id="wback327" style="display:none;margin-top:6px"><input id="wbr327" maxlength="140" placeholder="Why (required) — e.g. primer thin on the left door" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--line);background:#1c1c1e;color:#fff"><button class="b red" onclick="arm(this,()=>whPost('/api/wh/back',{build_id:'${b.id}',reason:document.getElementById('wbr327').value},this))">Send it back</button></div>
+      <div style="margin-top:10px"><a href="#" style="color:#8e8e93;font-size:.9rem" onclick="var d=document.getElementById('wbld396');d.style.display=d.style.display==='none'?'':'none';return false">Not shipping? Keep it in house…</a></div>
+      <div id="wbld396" style="display:none;margin-top:6px;border:1px solid var(--line);border-radius:10px;padding:8px 10px"><div style="opacity:.7;font-size:.88rem;margin-bottom:6px">For a cab we keep — a customer build, or a demo / show cab. It leaves crating &amp; shipping and goes to the Build department.</div>
+        <label style="margin-right:14px"><input type="radio" name="wbk396" value="customer"> Customer build</label><label><input type="radio" name="wbk396" value="demo"> Demo / show cab</label>
+        <input id="wbn396" maxlength="120" placeholder="Note (optional)" style="width:100%;margin-top:6px;padding:8px;border-radius:8px;border:1px solid var(--line);background:#1c1c1e;color:#fff;font-size:16px">
+        <button class="b" style="margin-top:6px" onclick="var k=document.querySelector('input[name=wbk396]:checked');if(!k){document.getElementById('wmsg327').textContent='Pick Customer build or Demo / show cab';return;}arm(this,()=>whPost('/api/wh/to-build',{build_id:'${b.id}',kind:k.value,note:document.getElementById('wbn396').value},this))">Send to the Build department</button></div>
     </div>
   </div>` : ""}
   ${st.gone ? `<div class="lane"><b>&#10003; ${shipWord}</b> ${esc(phxDate(new Date(b.shipped_at).getTime()))}${b.shipped_by && nm(b.shipped_by) ? ` — ${esc(nm(b.shipped_by))}` : ""}${st.hours ? ` · ${st.hours} h to ${st.mode === "pickup" ? "stage" : "crate"}` : ""}</div>` : ""}`}
@@ -13508,7 +13517,7 @@ function whereNow339(b, ctx) {
     if (sg.key === "crating") {
       const wh = c.wh; const t = wh && wh.task;
       const det = !t ? "in from Body — no step yet" : t.state === "complete" ? `✓ ${(whH359(t.kind) || { past: "Crated" }).past} · waiting to leave · ${wh.mode === "pickup" ? "customer pickup" : wh.shipMethod ? "📦 " + wh.shipMethod : "📦 ship"}` : t.state === "in_progress" ? `${t.name} · ${wh.checked}${wh.total != null ? " of " + wh.total : ""} checked${t.on && t.on.length ? ` · ${t.on.map((o) => o.name).join(" + ")} on it` : " · paused"}` : `to verify and ${t.kind === "stage" ? "stage" : "crate"} · ${wh.mode === "pickup" ? "customer pickup" : wh.shipMethod ? "📦 " + wh.shipMethod : "📦 ship"}`;
-      return W(t && t.state === "complete" ? "waiting" : "crating", "Crating & shipping", det, t && t.state === "complete" ? t.completed_at : b.body_done_at, 4, "#5eaeff");
+      return W(t && t.state === "complete" ? "waiting" : "crating", "Crating & shipping", (b.body_raw_at ? "RAW — no Body work · " : "") + det, t && t.state === "complete" ? t.completed_at : b.body_done_at, 4, "#5eaeff");
     }
     const bd = c.body; const cur = bd && bd.steps ? (bd.steps.find((t) => t.state === "in_progress") || bd.steps.find((t) => t.state === "not_started")) : null;
     const det = bd && bd.total ? (bd.done === bd.total ? (bodyLocked339(b, bd.steps) ? `all ${bd.total} steps done — sent back from crating, reopen the step it needs` : `all ${bd.total} steps done — waiting for ✓ Done in primer`) : (() => { const op349 = bd.steps.filter((t) => t.state === "in_progress");   // Block 349: steps 1 + 2 can be open together
@@ -13609,7 +13618,7 @@ async function trackingPage323(q, page, famOf, sortIn, dirIn) {
   const dir = dirIn === "asc" || dirIn === "desc" ? dirIn : natural;
   const qq = String(q || "").trim().replace(/[,()*\\%]/g, "").slice(0, 40);
   const filt = qq ? `&or=(order_number.ilike.*${encodeURIComponent(qq)}*,cab_number.ilike.*${encodeURIComponent(qq)}*,customer_name.ilike.*${encodeURIComponent(qq)}*)` : "";
-  const base = `build?select=id,order_number,coyote_root,part_number,cab_number,state,customer_name,created_at,left_production_at,stage,stage_set_at,stage_set_by,stage_reason,shipped_at,ship_mode,body_done_at,body_moved_to_build_at,wh_sent_back_at,wh_sent_back_reason&state=in.(production_complete,complete)${filt}`;   // Block 339: +sent back   // Block 326: the Body columns drive the ladder · Block 327: ship_mode (Shipped vs Picked up)
+  const base = `build?select=id,order_number,coyote_root,part_number,cab_number,state,customer_name,created_at,left_production_at,stage,stage_set_at,stage_set_by,stage_reason,shipped_at,ship_mode,body_done_at,body_raw_at,body_build_reason,body_moved_to_build_at,wh_sent_back_at,wh_sent_back_reason&state=in.(production_complete,complete)${filt}`;   // Block 339: +sent back   // Block 326: the Body columns drive the ladder · Block 327: ship_mode (Shipped vs Picked up)
   // Block 343: read EVERY tracked row, sort the whole set, then cut the page — page 2 continues page 1
   const all = await dbAll252(`${base}&order=id.asc`);
   const total = all.length, pages = Math.max(1, Math.ceil(total / PER));
@@ -15045,8 +15054,8 @@ function cycle327(b, R) {
   const legs = [
     { name: "Kit delivered → build started", days: d(kitAt, startAt) },
     { name: "Build started → signed off", days: d(startAt, signAt) },
-    { name: "Signed off → done in primer (Body)", days: d(signAt, primerAt) },
-    { name: `Done in primer → ${b.ship_mode === "pickup" ? "picked up" : "shipped"} (Warehouse)`, days: d(primerAt, goneAt) },
+    { name: b.body_raw_at ? "Signed off → sent to crating raw (no Body work)" : "Signed off → done in primer (Body)", days: d(signAt, primerAt) },   // Fable (396)
+    { name: `${b.body_raw_at ? "Sent to crating raw" : "Done in primer"} → ${b.ship_mode === "pickup" ? "picked up" : "shipped"} (Warehouse)`, days: d(primerAt, goneAt) },
   ];
   const total = d(kitAt || startAt, goneAt);
   const hours = [
@@ -16349,7 +16358,7 @@ const handleRequest355 = async (req, res) => {
         emp.department === "Production" || !emp.department ? `time_off_request?select=start_date,end_date,reason,status,decision_note&employee_id=eq.${empId}&or=(status.eq.pending,end_date.gte.${phxDate(Date.now())})&order=start_date.desc&limit=8` : null,
         emp.department === "Production" || !emp.department ? `build?select=id,order_number,cab_number,fix_kind,fix_reason,fix_hours&state=eq.fix_job&order=fix_assigned_at` : null,
         canInspect321(emp) ? "build?select=id,order_number,cab_number,line_id&state=eq.awaiting_inspection&order=created_at.asc" : null,
-        emp.department === "Body Shop" ? "build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc&limit=1000&offset=0" : null,
+        emp.department === "Body Shop" ? "build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_raw_at,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc&limit=1000&offset=0" : null,
       ]);
       if (emp.department === "Warehouse" || (emp.role === "admin" && String(url.searchParams.get("viewas") || "").toLowerCase() === "warehouse")) {
         // Q109: warehouse gets its own board — the handoff INTO production.
@@ -16434,7 +16443,7 @@ const handleRequest355 = async (req, res) => {
         // Block 326: a Body Shop manager's HOME is the Body home — the clock card on top, then the cab list (Daniel 10/25: simple, no buttons; tap into a cab)
         let body326h = null;
         if (emp.department === "Body Shop") { try {
-          const cabsH = await dbAll252("build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc");
+          const cabsH = await dbAll252("build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_raw_at,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc");
           body326h = (await bodyStatus326(cabsH)).filter((x) => x.total > 0 || x.b.body_done_at);
         } catch (eH) { console.error("body home list:", eH && eH.message); body326h = null; } }
         req.__kl385 = await kl385P; return send(200, "text/html; charset=utf-8", watcherPage(emp, clk92, mt290, insp308, body326h, await ot374P));   // Block 374   // Block 290: Marketing clock card rides along (null for everyone else) · Block 308: inspection strip · Block 326: Body list
@@ -17413,6 +17422,31 @@ const handleRequest355 = async (req, res) => {
       try { void notify("body.moved_to_build", await adminIds225(), `Order ${bM.order_number} moved to the Build department`, reason, "/order/" + encodeURIComponent(bM.order_number)); } catch (e) {}
       return json(200, { ok: true });
     }
+    // ===== Block 396 (Daniel 12/2 12:56 + 13:01): a cab the customer wants RAW — "a body step that simply allows them to push it to
+    // crating because it is going to be shipped raw". A Body Shop manager or an admin sends it to crating with NO Body work, from the
+    // Body page. Refused once any Body step has started (then it IS Body work — Done in primer / an admin's Move). The record reads
+    // "Shipped raw — no Body work" (body_raw_at), never Done in primer; body_done_at is set too so every crating rule keeps working.
+    if (url.pathname === "/api/body/raw" && req.method === "POST") {
+      const [eR, failR, meR] = await bodyAuth326(); if (failR) return failR;
+      if (!canInspect321(meR)) return json(403, { ok: false, error: "Only a Body Shop manager or an admin can send a cab to crating raw" });
+      const p = await body(req); const build_id = String(p.build_id || ""); const reason = String(p.reason || "").trim().slice(0, 140) || "Customer wants it raw — no Body work";
+      if (!isUuid(build_id)) return json(400, { ok: false, error: "That cab reference isn't valid" });
+      const [bR] = await db(`build?select=id,order_number,cab_number,part_number,coyote_root,state,body_done_at,body_moved_to_build_at,shipped_at&id=eq.${build_id}`);
+      if (!bR) return json(404, { ok: false, error: "Cab not found" });
+      if (bR.body_done_at) return json(400, { ok: false, error: "This cab already left Body" });
+      if (bR.body_moved_to_build_at) return json(400, { ok: false, error: "This cab moved to the Build department" });
+      if (!["production_complete", "complete"].includes(String(bR.state))) return json(400, { ok: false, error: bR.state === "rework" || bR.state === "fix_job" ? "This cab is back in production for a fix" : "This cab hasn't left production yet" });
+      const tasksR = await db(`body_task?select=id,state&build_id=eq.${build_id}`);
+      const hrsR = (await bodyHours326([build_id])).byBuild[build_id] || 0;
+      if (tasksR.some((t) => t.state !== "not_started") || hrsR > 0) return json(400, { ok: false, error: "Body work has already started on this cab — finish it and tap Done in primer (or ask an admin to move it)" });
+      const whenR = new Date();
+      try { await releaseBodyCab345(build_id, whenR, `Body: sent to crating raw (by ${meR.first_name})`); } catch (eRR) { console.error("body release (raw):", eRR && eRR.message); }
+      await db(`build?id=eq.${build_id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: whenR.toISOString(), body_done_by: eR, body_raw_at: whenR.toISOString(), body_raw_by: eR, body_raw_reason: reason }) });
+      try { await ensureWhTask327(bR, eR); } catch (eW) { console.error("warehouse entry (raw):", eW && eW.message); }
+      logEvent("body.shipped_raw", eR, { build_id, order_number: bR.order_number, reason, steps_skipped: tasksR.length });
+      try { void notify("body.done", [...new Set([...(await warehouseIds()), ...(await adminIds225())])], `Order ${bR.order_number}${bR.cab_number ? ` (Cab #${bR.cab_number})` : ""} ships RAW — ready to crate`, `${meR.first_name} sent it to crating with no Body work (${reason}). No primer on this one.`, "/warehouse/" + encodeURIComponent(bR.order_number)); } catch (e) {}
+      return json(200, { ok: true });
+    }
     // ===== Block 327 — WAREHOUSE FINISH-OUT taps: the checklist, the one timed step, the ship tap, the send-back.
     // Same door as Body (anyone signed in on the shop Wi-Fi); the step moves the clock onto the Warehouse line stamped
     // cab + step (one open stint per person = the one-in-hand rule across Body AND crating); Shipped / Picked up and
@@ -17429,9 +17463,33 @@ const handleRequest355 = async (req, res) => {
       if (!bW) return [null, json(404, { ok: false, error: "Cab not found" })];
       if (bW.shipped_at || bW.stage === "shipped") return [null, json(400, { ok: false, error: `This cab already ${bW.ship_mode === "pickup" ? "was picked up" : "shipped"}` })];
       if (bW.state === "fix_job" || bW.state === "rework") return [null, json(400, { ok: false, error: "This cab is back in production for a fix — it comes back through Body first" })];   // Block 341
+      if (bW.body_moved_to_build_at) return [null, json(400, { ok: false, error: "This cab is in the Build department now — an admin can move it back from Order Tracking" })];   // Fable (396): a stale crating page can't ship / work a cab kept in house
       if (!bW.body_done_at) return [null, json(400, { ok: false, error: bW.wh_sent_back_at ? "This cab is back in Body — it returns here when Body taps Done in primer again" : "This cab hasn't come out of Body yet" })];
       return [bW, null];
     };
+    // Block 396 (Daniel 12/2 12:56): a cab in crating & shipping that will NOT leave — kept in house as a customer build, or a
+    // demo / show cab — goes to the Build department. Same people as the ship tap (the warehouse + admins). Open crating stints
+    // close (no more hours on it); the crating step stays as it was on the record. Until the Build department exists (Block 387)
+    // the cab reads "Build department — Customer build / Demo cab" on Order Tracking and the order page.
+    if (url.pathname === "/api/wh/to-build" && req.method === "POST") {
+      const [eT, failT, meT] = await bodyAuth326(); if (failT) return failT;
+      if (!canShip327(meT)) return json(403, { ok: false, error: "Only the warehouse or an admin can keep a cab in house" });
+      const p = await body(req); const build_id = String(p.build_id || ""); const kind = String(p.kind || "");
+      if (!["customer", "demo"].includes(kind)) return json(400, { ok: false, error: "Pick Customer build or Demo / show cab" });
+      const note = String(p.note || "").trim().slice(0, 120);
+      const [bT, badT] = await whCab327(build_id); if (badT) return badT;
+            const whenT = new Date();
+      const onT = (await whHours327([build_id])).onNow; const stuckT = Object.values(onT).flat().filter((o) => o.build === build_id);
+      for (const o of stuckT) { const [mO] = await db(`employee?select=id,department&id=eq.${o.emp}`); const backO = await whLineAfter327(o.emp, mO);
+        await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: o.emp, line_id: WH_LINE_ID, kind: "clock_out_early", reason: `Crating: cab kept in house — Build department (by ${meT.first_name})`, fix_build_id: build_id, claimed_at: whenT.toISOString() }) });
+        await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: o.emp, line_id: backO, kind: "clock_in", claimed_at: new Date(whenT.getTime() + 1000).toISOString() }) }); }
+      const label = kind === "demo" ? "Demo / show cab" : "Customer build";
+      const why = note ? `${label} — ${note}` : label;
+      await db(`build?id=eq.${build_id}`, { method: "PATCH", body: JSON.stringify({ body_moved_to_build_at: whenT.toISOString(), body_moved_to_build_by: eT, body_build_reason: why, build_dept_kind: kind, ...(bT.stage === "crating" ? { stage: null } : {}) }) });
+      logEvent("wh.to_build", eT, { build_id, order_number: bT.order_number, kind, note: note || null, released: stuckT.length });
+      try { void notify("body.moved_to_build", await adminIds225(), `Order ${bT.order_number}${bT.cab_number ? ` (Cab #${bT.cab_number})` : ""} is staying in house — Build department`, `${meT.first_name} moved it out of crating & shipping: ${why}.`, "/order/" + encodeURIComponent(bT.order_number)); } catch (e) {}
+      return json(200, { ok: true });
+    }
     if (url.pathname === "/api/wh/check" && req.method === "POST") {
       const [eC, failC, meC] = await bodyAuth326(); if (failC) return failC;
       const p = await body(req); const build_id = String(p.build_id || ""); const key = String(p.key || "").slice(0, 300); const on = p.on !== false && p.on !== "false";
@@ -17651,7 +17709,7 @@ const handleRequest355 = async (req, res) => {
       for (const o of stuckK) { const [mO] = await db(`employee?select=id,department&id=eq.${o.emp}`); const backO = await whLineAfter327(o.emp, mO);
         await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: o.emp, line_id: WH_LINE_ID, kind: "clock_out_early", reason: `Crating: cab sent back to Body (by ${meK.first_name})`, fix_build_id: build_id, claimed_at: whenK.toISOString() }) });
         await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: o.emp, line_id: backO, kind: "clock_in", claimed_at: new Date(whenK.getTime() + 1000).toISOString() }) }); }
-      await db(`build?id=eq.${build_id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, wh_sent_back_at: whenK.toISOString(), wh_sent_back_by: eK, wh_sent_back_reason: reason, ...(bK.stage === "crating" ? { stage: null } : {}) }) });   // a hand-set Crating stage is released too, so Order Tracking reads At Body Shop again
+      await db(`build?id=eq.${build_id}`, { method: "PATCH", body: JSON.stringify({ body_done_at: null, body_done_by: null, body_raw_at: null, body_raw_by: null, body_raw_reason: null, wh_sent_back_at: whenK.toISOString(), wh_sent_back_by: eK, wh_sent_back_reason: reason, ...(bK.stage === "crating" ? { stage: null } : {}) }) });   // a hand-set Crating stage is released too, so Order Tracking reads At Body Shop again
       logEvent("wh.sent_back", eK, { build_id, order_number: bK.order_number, reason, was_done_in_primer_at: bK.body_done_at, by: bK.body_done_by, released: stuckK.length });
       await voidShipChecks341(build_id, bK.order_number, eK, "sent back to Body");   // Block 341 (reviewer): the check is verified again when the cab comes back
       try { void notify("wh.sent_back", [...new Set([...(await floorMgrIds220("inspect")), ...(await adminIds225())])], `Order ${bK.order_number}${bK.cab_number ? ` (Cab #${bK.cab_number})` : ""} is back in Body`, `${meK.first_name} sent it back from crating: ${reason}. Reopen the step it needs, then tap Done in primer again.`, "/body/" + encodeURIComponent(bK.order_number)); } catch (e) { console.error("sent-back notify:", e && e.message); }
@@ -19547,7 +19605,7 @@ const handleRequest355 = async (req, res) => {
       const [lastB] = await db(`clock_event?select=kind&voided=is.false&employee_id=eq.${empB}&order=claimed_at.desc&limit=1`);
       const clockedB = Boolean(lastB && lastB.kind === "clock_in");
       if (url.pathname === "/body") {
-        const cabs = await dbAll252("build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc");
+        const cabs = await dbAll252("build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_raw_at,body_raw_reason,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc");
         // in Body = past production, not shipped/crating by hand, not a Processed (paid) cab that left before Body existed, and has steps
         const inScope = cabs.filter((b) => !b.body_moved_to_build_at);
         const stats = await bodyStatus326(inScope);
@@ -19624,7 +19682,7 @@ const handleRequest355 = async (req, res) => {
         } catch (eK) { console.error("warehouse kit section:", eK && eK.message); kit328 = null; }
       }
       if (bW.kit_status === "short" && bW.state !== "upcoming" && bW.state !== "cancelled") owed328 = { kit_note: bW.kit_note || "" };
-      return send(200, "text/html; charset=utf-8", whCabPage327(meW, stW, { clockedIn: clockedW, canShip: canShip327(meW), isAdmin: meW.role === "admin", siblings: (sibsW359 || []).length, notes: notesW340, bodyStepNames: bodyNames340, idle: idleW342, where: whereNow339(bW, { wh: stW, body: bodyW339, names: stW.names, lineName: kit328 ? { [bW.line_id]: kit328.lineName } : null }), photos: photosW, tracking: trackingW, kit: kit328, owed: owed328, canAct: canAct328 }));
+      return send(200, "text/html; charset=utf-8", whCabPage327(meW, stW, { clockedIn: clockedW, canShip: canShip327(meW) && !bW.body_moved_to_build_at, isAdmin: meW.role === "admin", siblings: (sibsW359 || []).length, notes: notesW340, bodyStepNames: bodyNames340, idle: idleW342, where: whereNow339(bW, { wh: stW, body: bodyW339, names: stW.names, lineName: kit328 ? { [bW.line_id]: kit328.lineName } : null }), photos: photosW, tracking: trackingW, kit: kit328, owed: owed328, canAct: canAct328 }));
     }
     if (url.pathname === "/reconcile") {
       const empId = await liveSession(req);
@@ -22798,8 +22856,8 @@ self.addEventListener("notificationclick", (e) => {
       if (to === "shipped") { patch.shipped_at = b.shipped_at || now; patch.shipped_by = b.shipped_by || adminId; }   // the ship date = the first time someone here said shipped
       if (to !== "shipped" && b.shipped_at) { patch.shipped_at = null; patch.shipped_by = null; }   // moved back = it hadn't shipped after all
       if (to === "build") { patch.body_moved_to_build_at = now; patch.body_moved_to_build_by = adminId; patch.body_build_reason = reason; }
-      else if (b.body_moved_to_build_at) { patch.body_moved_to_build_at = null; patch.body_moved_to_build_by = null; patch.body_build_reason = null; }
-      if (to === "body") { patch.body_done_at = null; patch.body_done_by = null; }   // back in Body = not done in primer any more (the audit row keeps the old date)
+      else if (b.body_moved_to_build_at) { patch.body_moved_to_build_at = null; patch.body_moved_to_build_by = null; patch.body_build_reason = null; patch.build_dept_kind = null; }   // Block 396: + the kind
+      if (to === "body") { patch.body_done_at = null; patch.body_done_by = null; patch.body_raw_at = null; patch.body_raw_by = null; patch.body_raw_reason = null; }   // Block 396: back in Body = not raw any more · back in Body = not done in primer any more (the audit row keeps the old date)
       if ((to === "crating" || to === "shipped") && !b.body_done_at) { patch.body_done_at = now; patch.body_done_by = adminId; }
       if (!b.left_production_at && to !== "build") patch.left_production_at = now;
       await db(`build?id=eq.${build_id}`, { method: "PATCH", body: JSON.stringify(patch) });
