@@ -3106,7 +3106,7 @@ const style = `<style>
 })();
 </script>`;
 
-const loginPage = (employees) => `<!doctype html>
+const loginPage = (employees, alarm397) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.json"><meta name="apple-mobile-web-app-title" content="Shop Board">
 <meta name="robots" content="noindex, nofollow"><!-- Q48 -->
@@ -3194,7 +3194,7 @@ const loginPage = (employees) => `<!doctype html>
       entered=""; busy214=false; paint(out.error||"Something went wrong",true);
     } catch(e){ entered=""; busy214=false; paint("Network hiccup — try again",true); }
   }
-</script></body></html>`;
+</script>${alarm397 ? ALARM_JS_397 : ""}</body></html>`;
 
 // Q114: the forced first-login stop — you arrived on a temporary code,
 // you leave owning your PIN. Same pad as sign-in; two-stage confirm; the
@@ -5892,7 +5892,7 @@ function supReportPage382(d, p, f, isAdmin) {
 
 const canOT374 = (me) => Boolean(me && (me.role === "admin" || (me.role === "manager" && me.department === "Accounting")));
 const ACCT_MGRS_Q374 = `employee?select=id&active=is.true&role=eq.manager&department=eq.Accounting`;   // byte-identical to week40Check221's read → the 60 s memory shares it
-const actFor362 = (n, me) => { const k = ACT362[n && n.event_type]; if (!k) return false; if (k === "insp" && !canInspect321(me)) return false; if (k === "ah" && !canOT374(me)) return false; if (k === "kit" && !(me && me.role === "admin")) return false; if (k === "kreq" && !(me && me.role === "admin")) return false; return true; };   // Block 374: after-hours → admins + the accounting manager   // inspection: the people who inspect · after-hours + a short kit: admins (they decide / chase the parts) — anyone else gets it as news
+const actFor362 = (n, me) => { const k = ACT362[n && n.event_type]; if (!k) return false; if (k === "insp" && !canInspectCab397(me)) return false; if (k === "ah" && !canOT374(me)) return false; if (k === "kit" && !(me && me.role === "admin")) return false; if (k === "kreq" && !(me && me.role === "admin")) return false; return true; };   // Block 374: after-hours → admins + the accounting manager   // inspection: the people who inspect · after-hours + a short kit: admins (they decide / chase the parts) — anyone else gets it as news
 const notMine362 = (me) => OFFBELL362.concat(Object.keys(ACT362).filter((t) => actFor362({ event_type: t }, me)));   // event types that are NOT this person's news
 const key362 = (n) => {
   const kind = ACT362[n && n.event_type]; if (!kind) return null;
@@ -15772,6 +15772,116 @@ async function urgent226(buildId) {
     return Boolean(u && (u.state === "active" || u.state === "rework"));
   } catch (e) { return false; }
 }
+// ===== Block 397 (Daniel 12/2 13:30–13:37, Plan 110): INSPECTION ALARM + ESCALATION. Jason moves to Build manager; Isaac (Body Shop
+// manager) inspects, with push OFF. (1) Isaac's shared Body tablet (an Amazon Fire) is marked once under Tablet setup — its sign-in
+// screen flashes + chimes while a cab waits for inspection; anyone taps Dismiss (Isaac then walks over with his phone). (2) The
+// sweeper (every 2 min, shop hours) tells admins (not the owners) right away when a cab is waiting and no Body Shop manager is
+// clocked in, and tells admins + the Build manager once a cab has waited 30 shop minutes (lunch counts; after hours / closed days
+// don't). (3) The Build manager may inspect any time — but is only told at the 30-minute mark.
+const canInspectCab397 = (me) => canInspect321(me) || Boolean(me && me.role === "manager" && me.department === "Build");
+const INSP_LATE_MIN_397 = 30, INSP_OUT_GRACE_397 = 5;
+// Opus re-audit: "open" here = the real shop day (7:00 → close), NOT isAfterHours' early clock-in hour (5:55) — a cab left waiting
+// overnight must not ring the tablet at 5:55 or tell admins "Isaac isn't clocked in" before his day starts.
+const shopOpenNow397 = (ms, hrs) => { const H = hrs || SHOP_HOURS; if (isAfterHours(ms, H)) return false; const p = new Date(ms - PHX_OFFSET_MS); return p.getUTCHours() * 60 + p.getUTCMinutes() >= H.open * 60; };
+async function inspAdmins397() { return (await db(`employee?select=id,department&active=is.true&role=eq.admin`)).filter((a) => a.department !== "Owner").map((a) => a.id); }   // Daniel: every admin except Kerry + Rob
+// shop-open minutes between two moments: weekdays (and nothing marked CLOSED), open → close (a half day closes early); lunch counts
+function shopMinutes397(fromMs, toMs, hrs) {
+  const H = hrs || SHOP_HOURS; if (!(toMs > fromMs)) return 0; let min = 0;
+  let day = Date.parse(calDs393(fromMs) + "T00:00:00Z") + PHX_OFFSET_MS;
+  for (let i = 0; i < 40 && day < toMs; i++, day += 86400000) {
+    const wd = new Date(day - PHX_OFFSET_MS + 12 * 3600000).getUTCDay(); if (wd === 0 || wd === 6 || closedDay393(day + 12 * 3600000, H)) continue;
+    const a = Math.max(fromMs, day + H.open * 3600000), z = Math.min(toMs, day + closeHr393(day + 12 * 3600000, H) * 3600000);
+    if (z > a) min += (z - a) / 60000; }
+  return Math.round(min);
+}
+// every cab waiting for inspection + when it got there (its latest build.finish — or build.fixjob_done: Fable audit, a fix job that
+// comes back for re-inspection logs that instead, and without it the clock ran from the cab's FIRST finish days ago; no column holds it)
+async function inspWaiting397() {
+  const bs = await db(`build?select=id,order_number,cab_number,line_id&state=eq.awaiting_inspection&order=created_at.asc`); if (!bs.length) return [];
+  const [ev, lines] = await Promise.all([
+    db(`event_log?select=at,payload&event_type=in.(build.finish,build.fixjob_done)&payload->>build_id=in.(${bs.map((b) => b.id).join(",")})&order=at.desc&limit=500`).catch(() => []),
+    db(`line?select=id,name`).catch(() => [])]);
+  const since = {}; for (const e of ev) { const id = e.payload && e.payload.build_id; if (id && !since[id]) since[id] = Date.parse(e.at); }
+  const ln = Object.fromEntries(lines.map((l) => [l.id, l.name]));
+  return bs.map((b) => ({ id: b.id, order: b.order_number, cab: b.cab_number || "", line: ln[b.line_id] || (b.line_id ? "Line " + b.line_id : ""), since: since[b.id] || null }));
+}
+async function inspPatrol397() {
+  try {
+    const hrs = await shopHours(); const now = Date.now(); if (!shopOpenNow397(now, hrs)) return;
+    const wait = await inspWaiting397(); if (!wait.length) return;
+    const mgrs = await db(`employee?select=id,first_name&active=is.true&role=eq.manager&department=eq.Body%20Shop`);   // (Fable: encoded, like every other Body Shop read)
+    let anyIn = false;
+    if (mgrs.length) { const ce = await db(`clock_event?select=employee_id,kind&voided=is.false&employee_id=in.(${mgrs.map((m) => m.id).join(",")})&claimed_at=gte.${new Date(now - 20 * 3600000).toISOString()}&order=claimed_at.desc&limit=200`);
+      const last = {}; for (const c of ce) if (!last[c.employee_id]) last[c.employee_id] = c.kind; anyIn = mgrs.some((m) => last[m.id] === "clock_in"); }
+    const sent = await db(`event_log?select=event_type,at,payload&event_type=in.(insp.inspector_out,insp.late30)&payload->>build_id=in.(${wait.map((w) => w.id).join(",")})&order=at.desc&limit=500`).catch(() => []);
+    const had = (type, w) => sent.some((e) => e.event_type === type && e.payload && e.payload.build_id === w.id && (!w.since || Date.parse(e.at) >= w.since));
+    const who = mgrs.map((m) => m.first_name).join(" / ") || "The Body Shop manager";
+    for (const w of wait) {
+      const mins = w.since ? shopMinutes397(w.since, now, hrs) : 0;
+      const tag = `Order ${w.order}${w.cab ? ` (Cab #${w.cab})` : ""}`;
+      if (!anyIn && mins >= INSP_OUT_GRACE_397 && !had("insp.inspector_out", w)) {
+        logEvent("insp.inspector_out", null, { build_id: w.id, order_number: w.order, minutes: mins });
+        void notify("insp.inspector_out", await inspAdmins397(), `${who} isn't clocked in — ${w.line || "a line"} needs an inspection`, `${tag} is waiting for inspection (${mins} min). Nobody from Body Shop management is on the clock.`, "/manager#insp153");
+      }
+      if (mins >= INSP_LATE_MIN_397 && !had("insp.late30", w)) {
+        const bm = (await db(`employee?select=id&active=is.true&role=eq.manager&department=eq.Build`)).map((x) => x.id);
+        logEvent("insp.late30", null, { build_id: w.id, order_number: w.order, minutes: mins, inspector_in: anyIn });
+        void notify("insp.late30", [...new Set([...(await inspAdmins397()), ...bm])], `${w.line || "A line"} — waiting ${mins} min for inspection`, `${tag} hasn't been signed off or sent back. ${anyIn ? `${who} is clocked in.` : `${who} isn't clocked in.`} Body Shop managers, the Build manager and admins can inspect it.`, "/manager#insp153");
+      }
+    }
+  } catch (e) { console.error("inspection patrol:", e && e.message); }
+}
+setInterval(inspPatrol397, Number(process.env.INSP_PATROL_MS) || 2 * 60 * 1000);   // (the env var is the tests' fast clock)
+// the alarm tablet: ONE device, marked under Tablet setup with a random key (stored hashed); its sign-in screen polls this
+const ALARM_COOKIE_397 = "sb_ialarm";
+async function alarmDevice397(req) {
+  const m = new RegExp("(?:^|; )" + ALARM_COOKIE_397 + "=([a-f0-9]{48})").exec(req.headers.cookie || ""); if (!m) return false;
+  const [row] = await db(`shop_setting?select=value&key=eq.insp_alarm_device`).catch(() => []);
+  return Boolean(row && row.value && row.value === crypto.createHash("sha256").update(m[1]).digest("hex"));
+}
+const RING_WAV_397 = (() => { const rate = 8000, n = 16, pulse = 0.25, tone = 0.2, len = Math.round(rate * n * pulse), d = Buffer.alloc(44 + len);
+  d.write("RIFF", 0); d.writeUInt32LE(36 + len, 4); d.write("WAVEfmt ", 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22); d.writeUInt32LE(rate, 24); d.writeUInt32LE(rate, 28); d.writeUInt16LE(1, 32); d.writeUInt16LE(8, 34); d.write("data", 36); d.writeUInt32LE(len, 40);
+  for (let i = 0; i < len; i++) { const t = i / rate, k = Math.floor(t / pulse), inT = t - k * pulse, f = k % 2 ? 1320 : 960; d[44 + i] = inT < tone ? (Math.sin(2 * Math.PI * f * t) >= 0 ? 245 : 10) : 128; }
+  return d; })();   // served at /ring397.wav — the site's security policy (default-src 'self') blocks data: audio   // Block 397 (Daniel 13:44 + 13:56): 16 pulses × 0.25 s ≈ 4 s, 960/1320 Hz, near full volume
+const ALARM_JS_397 = `<div id="ia397o" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:9998;background:#ffd60a;color:#000;font-weight:800;text-align:center;padding:14px 10px;font-size:1.05rem">&#128263; Inspection alarm sound is OFF &mdash; tap here once to turn it on</div><audio id="ia397a" src="/ring397.wav" preload="auto" autoplay muted></audio><div id="ia397" style="display:none;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;color:#fff;font-family:inherit">
+  <div style="font-size:2.4rem;font-weight:900;letter-spacing:.02em">&#128276; READY FOR INSPECTION</div>
+  <div id="ia397w" style="font-size:1.6rem;font-weight:800;margin:14px 0 6px"></div>
+  <div id="ia397m" style="font-size:1.1rem;opacity:.9"></div>
+  <button id="ia397d" style="margin-top:28px;font-size:1.5rem;font-weight:900;padding:20px 54px;border-radius:16px;border:3px solid #fff;background:#000;color:#fff">Dismiss</button>
+  <div id="ia397s" style="margin-top:14px;font-size:1rem;opacity:.85"></div></div>
+<script>(function(){
+  var box = document.getElementById("ia397"), on = [], flash = null, ring = null, ac = null, wl = null;
+  function dis(){ try { return JSON.parse(localStorage.getItem("ia397") || "[]"); } catch (e) { return []; } }
+  function setDis(a){ try { localStorage.setItem("ia397", JSON.stringify(a.slice(-50))); } catch (e) {} }
+  function beepWA(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume();
+      for (var i = 0; i < 16; i++) { var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * 0.25; o.type = "square"; o.frequency.value = i % 2 ? 1320 : 960;
+        g.gain.setValueAtTime(0.9, t); g.gain.setValueAtTime(0, t + 0.2); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.21); }
+      return ac.state === "running"; } catch (e) { return false; } }
+  function beep(){ var a = document.getElementById("ia397a"), s = document.getElementById("ia397s");
+    // the audio tag (a kiosk app's "Autoplay audio" lets it play with no tap); if the browser blocks it, Web Audio; if both are blocked, say so
+    try { a.muted = false; a.volume = 1; a.currentTime = 0; var p = a.play(); if (p && p.then) { p.then(function(){ s.textContent = ""; }).catch(function(){ s.textContent = beepWA() ? "" : "Sound is off — tap anywhere to turn it on"; }); return; } } catch (e) {}
+    s.textContent = beepWA() ? "" : "Sound is off — tap anywhere to turn it on"; }
+  document.addEventListener("pointerdown", function(){ try { var a = document.getElementById("ia397a"); a.muted = false; if (on.length && a.paused) beep(); ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch (e) {} }, true);
+  function show(list){ on = list; var w = list[0];
+    document.getElementById("ia397w").textContent = (w.line ? w.line + " — " : "") + "Order " + w.order + (w.cab ? " · Cab #" + w.cab : "") + (w.min != null ? " · waiting " + w.min + " min" : "");
+    document.getElementById("ia397m").textContent = list.length > 1 ? "+ " + (list.length - 1) + " more cab" + (list.length > 2 ? "s" : "") + " waiting" : "Sign it off or send it back from the Manager console";
+    if (box.style.display !== "flex") { box.style.display = "flex"; var f = 0; flash = setInterval(function(){ f = !f; box.style.background = f ? "#d70015" : "#1c1c1e"; }, 700); beep(); ring = setInterval(beep, 60000); } }
+  function hide(){ box.style.display = "none"; clearInterval(flash); clearInterval(ring); flash = ring = null; on = []; try { var a = document.getElementById("ia397a"); a.pause(); a.currentTime = 0; } catch (e) {} }
+  document.getElementById("ia397d").onclick = function(){ var d = dis(); on.forEach(function(w){ if (d.indexOf(w.id) < 0) d.push(w.id); }); setDis(d);
+    fetch("/api/insp-alarm/dismiss", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: on.map(function(w){ return w.id; }) }) }).catch(function(){}); hide(); };
+  async function poll(){ try { var r = await fetch("/api/insp-alarm", { cache: "no-store" }); var j = await r.json(); if (!j || !j.ok) return;
+      var d = dis(), live = j.waiting.map(function(w){ return w.id; }); setDis(d.filter(function(id){ return live.indexOf(id) > -1; }));
+      var list = j.waiting.filter(function(w){ return d.indexOf(w.id) < 0; }); if (list.length) show(list); else hide(); } catch (e) {} }
+  function wake(){ try { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").then(function(x){ wl = x; }).catch(function(){}); } catch (e) {} }
+  wake(); document.addEventListener("visibilitychange", wake);   // Fable audit: the browser drops the keep-awake whenever the page is hidden — ask again when it is back
+  // Daniel 13:59 (no kiosk app — the Fire's own browser): the browser allows sound once anyone has tapped this site; until then a yellow
+  // strip on the idle sign-in screen asks for ONE tap, so the alarm is armed BEFORE a cab needs it (it stays armed through sign-ins / sign-outs).
+  function armed(){ try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); return ac.state === "running"; } catch (e) { return true; } }
+  function strip(){ document.getElementById("ia397o").style.display = armed() ? "none" : "block"; }
+  document.getElementById("ia397o").onclick = function(){ try { ac.resume().then(strip); var a = document.getElementById("ia397a"); a.muted = true; var p = a.play(); if (p && p.then) p.then(function(){ a.pause(); a.currentTime = 0; }).catch(function(){}); } catch (e) {} setTimeout(strip, 300); };
+  setTimeout(strip, 800); setInterval(strip, 5000);
+  poll(); setInterval(poll, 15000);   // every 15 s — a sign-off (or send-back) anywhere stops the alarm within 15 s, nobody has to dismiss it
+})();</script>`;
 async function adminIds225() {
   return (await db(`employee?select=id&active=is.true&role=eq.admin`)).map((a) => a.id);
 }
@@ -16261,7 +16371,7 @@ const handleRequest355 = async (req, res) => {
         dept_label: (e.department || "Production") +
           (e.role === "manager" ? " (Manager)" : e.role === "admin" ? " (Admin)" : ""),
       }));
-      return send(200, "text/html; charset=utf-8", loginPage(view));
+      return send(200, "text/html; charset=utf-8", loginPage(view, await alarmDevice397(req).catch(() => false)));   // Block 397: Isaac's tablet only
     }
 
     // Q114: /api/pin/set (the Q68 open onboarding) is GONE — it let anyone
@@ -16357,7 +16467,7 @@ const handleRequest355 = async (req, res) => {
         `after_hours_session?select=id&employee_id=eq.${empId}&ended_at=is.null&limit=1`,
         emp.department === "Production" || !emp.department ? `time_off_request?select=start_date,end_date,reason,status,decision_note&employee_id=eq.${empId}&or=(status.eq.pending,end_date.gte.${phxDate(Date.now())})&order=start_date.desc&limit=8` : null,
         emp.department === "Production" || !emp.department ? `build?select=id,order_number,cab_number,fix_kind,fix_reason,fix_hours&state=eq.fix_job&order=fix_assigned_at` : null,
-        canInspect321(emp) ? "build?select=id,order_number,cab_number,line_id&state=eq.awaiting_inspection&order=created_at.asc" : null,
+        canInspectCab397(emp) ? "build?select=id,order_number,cab_number,line_id&state=eq.awaiting_inspection&order=created_at.asc" : null,   // Block 397: + the Build manager
         emp.department === "Body Shop" ? "build?select=id,order_number,cab_number,part_number,customer_name,state,left_production_at,body_done_at,body_done_by,body_raw_at,body_moved_to_build_at,body_build_reason,stage,wh_sent_back_at,wh_sent_back_by,wh_sent_back_reason&state=in.(production_complete,complete,rework,fix_job)&body_moved_to_build_at=is.null&stage=is.null&order=left_production_at.asc.nullslast,created_at.asc,id.asc&limit=1000&offset=0" : null,
       ]);
       if (emp.department === "Warehouse" || (emp.role === "admin" && String(url.searchParams.get("viewas") || "").toLowerCase() === "warehouse")) {
@@ -16435,7 +16545,7 @@ const handleRequest355 = async (req, res) => {
         // HOME screen for every cab waiting for inspection — one tap lands on that cab's card. It exists
         // only while something is waiting, so it vanishes the moment the cab is signed off or sent back.
         let insp308 = [];
-        if (canInspect321(emp)) {   // Block 321: Body Shop managers + admins — written as exactly that
+        if (canInspectCab397(emp)) {   // Block 321: Body Shop managers + admins · Block 397: + the Build manager
           const [waitB308, lines308] = await Promise.all([db("build?select=id,order_number,cab_number,line_id&state=eq.awaiting_inspection&order=created_at.asc"), db("line?select=id,name")]);
           const lnName308 = Object.fromEntries((lines308 || []).map((l) => [l.id, l.name]));
           insp308 = (waitB308 || []).map((b) => ({ id: b.id, order: b.order_number, cab: b.cab_number || "", line: lnName308[b.line_id] || "" }));
@@ -19150,7 +19260,7 @@ const handleRequest355 = async (req, res) => {
       // Block 61: projected finish per in-progress cab, shown on each active
       // line card. Same shared helper as /coverage + /meeting (one board read).
       const { byOrder: mgrProj } = proj212;
-      return send(200, "text/html; charset=utf-8", managerPage(rows, reworkReasons, me.role === "admin", onClock, longRunners, recentDone, Boolean(repTog && repTog.enabled), afterHours, (insp188 || acct189) ? false : canCloseLines, (insp188 || acct189) ? null : tc, downReasons, timeoff, fixjob, mgrProj, insp188, acct189, tcard191, odd215, canInspect321(me), { fold: fold360, part: part360, tcOpen: Boolean(tcEmpSel), ...(acct189 ? { cal377: await cal377P, hol393: await hol393P } : {}) }));   // Block 360: the admin folds · Block 321: sign-off/send-back controls only for Body Shop managers + admins
+      return send(200, "text/html; charset=utf-8", managerPage(rows, reworkReasons, me.role === "admin", onClock, longRunners, recentDone, Boolean(repTog && repTog.enabled), afterHours, (insp188 || acct189) ? false : canCloseLines, (insp188 || acct189) ? null : tc, downReasons, timeoff, fixjob, mgrProj, insp188, acct189, tcard191, odd215, canInspectCab397(me), { fold: fold360, part: part360, tcOpen: Boolean(tcEmpSel), ...(acct189 ? { cal377: await cal377P, hol393: await hol393P } : {}) }));   // Block 360: the admin folds · Block 321: sign-off/send-back controls only for Body Shop managers + admins
     }
 
     // Q92 (part 2): THE MEETING PACK — a read-only living snapshot. Manager +
@@ -20095,7 +20205,7 @@ const handleRequest355 = async (req, res) => {
       const empC = await liveSession(req);
       if (!empC) return json(401, { ok: false, error: "Signed out" });
       const [meC] = await db(`employee?select=role,department&id=eq.${empC}`);
-      if (!canInspect321(meC))   // Block 321: Body Shop managers + admins only
+      if (!canInspectCab397(meC))   // Block 321: Body Shop managers + admins only · Block 397: + the Build manager
         return json(403, { ok: false, error: "Inspection is the Body Shop managers' job (admins as backup)" });
       const { build_id, action } = await body(req);
       if (!isUuid(build_id)) return json(400, { ok: false, error: "That cab reference isn't valid" });
@@ -20139,7 +20249,7 @@ const handleRequest355 = async (req, res) => {
       const empId = await liveSession(req);
       if (!empId) return json(401, { ok: false, error: "Signed out" });
       const [me] = await db(`employee?select=role,department&id=eq.${empId}`);
-      if (!canInspect321(me))   // Block 321 (Daniel 10/21: "inspection should only be body managers… admins as a backup")
+      if (!canInspectCab397(me))   // Block 397: + the Build manager · Block 321 (Daniel 10/21: "inspection should only be body managers… admins as a backup")
         return json(403, { ok: false, error: "Inspection is the Body Shop managers' job (admins as backup)" });
       const { build_id, reason, note, hours, claimed_at, opts_verified } = await body(req);   // Block 256: verified boxes ride along
       if (!reason) return json(400, { ok: false, error: "Pick a reason" });
@@ -20350,7 +20460,7 @@ const handleRequest355 = async (req, res) => {
       const empId = await liveSession(req);
       if (!empId) return json(401, { ok: false, error: "Signed out" });
       const [me] = await db(`employee?select=role,department&id=eq.${empId}`);
-      if (!canInspect321(me))   // Block 321 (Daniel 10/21): sign-off = Body Shop managers (Isaac, Jason) + admins as backup — not Production
+      if (!canInspectCab397(me))   // Block 397: + the Build manager · Block 321 (Daniel 10/21): sign-off = Body Shop managers (Isaac, Jason) + admins as backup — not Production
         return json(403, { ok: false, error: "Inspection is the Body Shop managers' job (admins as backup)" });
       const { build_id, claimed_at, force, opts_checked, opts_ack } = await body(req);   // Block 255: the checklist rides along
       if (!isUuid(build_id)) return json(400, { ok: false, error: "That cab reference isn't valid" });
@@ -23055,7 +23165,7 @@ self.addEventListener("notificationclick", (e) => {
       if (!empT97) { res.writeHead(302, { Location: "/login" }); return res.end(); }
       const [meT97] = await db(`employee?select=role&id=eq.${empT97}`);
       if (!meT97 || meT97.role !== "admin") { res.writeHead(302, { Location: "/home" }); return res.end(); } // block 118
-      const isShared97 = /sb_shared=1/.test(req.headers.cookie || "");
+      const isShared97 = /sb_shared=1/.test(req.headers.cookie || ""); const alarm397 = await alarmDevice397(req).catch(() => false);
       return send(200, "text/html; charset=utf-8", `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.json"><meta name="apple-mobile-web-app-title" content="Shop Board">
 <meta name="robots" content="noindex, nofollow"><title>Shop Board — Tablet setup</title>${style}</head>
@@ -23072,7 +23182,28 @@ self.addEventListener("notificationclick", (e) => {
       : `<button class="name" style="display:inline-block;width:auto;padding:14px 26px" onclick="setT97(true,this)">Mark as a SHARED TABLET</button>`}
   </p>
   <p class="msg err" id="terr97" style="text-align:center"></p>
+  <h2 style="margin-top:26px">Inspection alarm</h2>
+  <div style="text-align:center;margin:8px 0 12px;padding:14px;border-radius:14px;font-weight:800;${alarm397 ? "background:#3a0d12;color:#ff8fa3;border:2px solid #d70015" : "background:#1c1c1e;color:#8e8e93;border:2px solid #3a3a3c"}">${alarm397 ? "ALARM TABLET — the sign-in screen flashes + chimes when a cab waits for inspection" : "No inspection alarm on this device"}</div>
+  <p style="text-align:center;opacity:.7;font-size:.95rem">For Isaac's Body Shop tablet only. While nobody is signed in, its sign-in screen checks every 15 seconds; a cab waiting for inspection makes it flash and ring (about 4 seconds, every minute) until someone taps <b>Dismiss</b> — or stops by itself once the cab is signed off or sent back. Only ONE tablet can be the alarm — marking this one unmarks any other. Keep it plugged in with the screen set to stay on.</p>
+  <p style="text-align:center;margin-top:10px"><button class="name" style="display:inline-block;width:auto;padding:14px 26px" onclick="setA397(${alarm397 ? "false" : "true"},this)">${alarm397 ? "Turn the alarm OFF on this tablet" : "Make THIS the inspection alarm tablet"}</button>${alarm397 ? ` <button class="name" id="tst397" style="display:inline-block;width:auto;padding:14px 26px;margin-left:8px" onclick="test397()">&#128276; Test the alarm</button>` : ""}</p>
+  <p style="text-align:center;opacity:.6;font-size:.88rem">Marking the tablet runs a one-time test right away — the screen flashes and rings for a few seconds, so you can see and hear it working. Turn the volume up first.</p>
+  <audio id="tst397a" src="/ring397.wav" preload="auto"></audio>
+  <div id="tst397o" style="display:none;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;flex-direction:column;text-align:center;color:#fff;padding:24px"><div style="font-size:2.2rem;font-weight:900">&#128276; TEST &mdash; INSPECTION ALARM</div><div id="tst397m" style="font-size:1.2rem;margin-top:12px">This is what Isaac's tablet does when a cab is ready for inspection.</div></div>
+  <p class="msg err" id="terr397" style="text-align:center"></p>
   <script>
+    // Daniel 14:05: marking the tablet runs a one-time test — the real flash + the real ring (~5 s), started on the tap itself so the
+    // browser allows the sound; then the page reloads showing ALARM TABLET. "Test the alarm" repeats it any time.
+    function test397(done){ var o = document.getElementById("tst397o"), a = document.getElementById("tst397a"), m = document.getElementById("tst397m"), f = 0, fl;
+      o.style.display = "flex"; fl = setInterval(function(){ f = !f; o.style.background = f ? "#d70015" : "#1c1c1e"; }, 700);
+      try { a.currentTime = 0; a.volume = 1; var p = a.play(); if (p && p.catch) p.catch(function(){ m.textContent = "The screen flashed, but this browser blocked the sound — tap the screen once, then Test the alarm again."; }); } catch (e) {}
+      window.TEST397_RAN = (window.TEST397_RAN || 0) + 1;
+      setTimeout(function(){ clearInterval(fl); o.style.display = "none"; try { a.pause(); } catch (e) {} if (done) done(); }, 5200); }
+    async function setA397(on, btn){ btn.disabled = true; var t = on ? new Promise(function(res){ test397(res); }) : null;
+      try { const r = await fetch("/api/admin/tablet-alarm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on }) });
+        const o = await r.json(); if (o.ok) { if (t) await t; return location.reload(); }
+        document.getElementById("terr397").textContent = o.error || "Something went wrong";
+      } catch (e) { document.getElementById("terr397").textContent = "Network hiccup — try again"; }
+      btn.disabled = false; }
     async function setT97(shared, btn){ btn.disabled = true;
       try { const r = await fetch("/api/admin/tablet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shared }) });
         const o = await r.json(); if (o.ok) return location.reload();
@@ -23083,6 +23214,30 @@ self.addEventListener("notificationclick", (e) => {
 </div></body></html>`);
     }
 
+    if (url.pathname === "/ring397.wav") { res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": RING_WAV_397.length, "Cache-Control": "public, max-age=86400" }); return res.end(RING_WAV_397); }   // Block 397: the alarm ring (~4 s)
+    // Block 397: the alarm tablet's feed (no sign-in — the device key IS the pass; it answers only line + order + minutes)
+    if (url.pathname === "/api/insp-alarm" && req.method === "GET") {
+      if (!(await alarmDevice397(req))) return json(403, { ok: false });
+      const hrs = await shopHours(), now = Date.now();
+      if (!shopOpenNow397(now, hrs)) return json(200, { ok: true, waiting: [], closed: true });   // Fable audit: a cab left waiting at close must not ring in an empty shop all night / weekend — it rings again at open
+      return json(200, { ok: true, waiting: (await inspWaiting397()).map((w) => ({ id: w.id, order: w.order, cab: w.cab, line: w.line, min: w.since ? shopMinutes397(w.since, now, hrs) : null })) });
+    }
+    if (url.pathname === "/api/insp-alarm/dismiss" && req.method === "POST") {
+      if (!(await alarmDevice397(req))) return json(403, { ok: false });
+      const p = await body(req); const ids = (Array.isArray(p.ids) ? p.ids : []).filter(isUuid).slice(0, 20);
+      logEvent("insp.alarm_dismissed", null, { build_ids: ids });
+      return json(200, { ok: true });
+    }
+    if (url.pathname === "/api/admin/tablet-alarm" && req.method === "POST") {
+      const [adminA, failA] = await requireAdmin(); if (failA) return failA;
+      const pA = await body(req);
+      if (pA.on) { const key = crypto.randomBytes(24).toString("hex"), h = crypto.createHash("sha256").update(key).digest("hex");
+        await db(`shop_setting?key=eq.insp_alarm_device`, { method: "DELETE" }); await db("shop_setting", { method: "POST", body: JSON.stringify({ key: "insp_alarm_device", value: h }) });   // the shop-hours pattern (delete, insert)
+        res.setHeader("Set-Cookie", [`${ALARM_COOKIE_397}=${key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`]);
+      } else { if (await alarmDevice397(req)) await db(`shop_setting?key=eq.insp_alarm_device`, { method: "DELETE" }); res.setHeader("Set-Cookie", [`${ALARM_COOKIE_397}=; Path=/; Max-Age=0`]); }
+      logEvent(pA.on ? "device.insp_alarm_on" : "device.insp_alarm_off", adminA, {});
+      return json(200, { ok: true });
+    }
     if (url.pathname === "/api/admin/tablet" && req.method === "POST") {
       const [adminT97, failT97] = await requireAdmin(); if (failT97) return failT97;
       const pT97 = await body(req);
