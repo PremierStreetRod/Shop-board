@@ -1477,7 +1477,16 @@ const SHOP_HOURS = { open: DAY_START_HOUR_PHX, close: DAY_END_HOUR_PHX, loadedAt
 async function shopHours() {
   if (Date.now() - SHOP_HOURS.loadedAt < 60000 || !DB_READY) return SHOP_HOURS;
   try {
-    const rows = await db(`shop_setting?select=key,value&key=in.(shop_open_hour,shop_close_hour)`);
+    // Block 393: the calendar rides along (same 60 s cache, side by side) — closed days + half-day closes
+    const [rows, cal393] = await Promise.all([
+      db(`shop_setting?select=key,value&key=in.(shop_open_hour,shop_close_hour)`),
+      db(`shop_calendar?select=cal_date,is_open,close_hhmm`).catch(() => null),
+    ]);
+    if (Array.isArray(cal393)) { const closed = new Set(), half = {};
+      for (const c of cal393) { const ds = String(c.cal_date).slice(0, 10);
+        if (c.is_open === false) closed.add(ds);
+        else if (c.close_hhmm && /^\d{1,2}:\d{2}$/.test(c.close_hhmm)) { const [h, m] = c.close_hhmm.split(":").map(Number); half[ds] = h + m / 60; } }
+      SHOP_HOURS.cal393 = { closed, half }; }
     for (const r of rows) {
       if (r.key === "shop_open_hour") SHOP_HOURS.open = Math.min(23, Math.max(0, Number(r.value) || DAY_START_HOUR_PHX));
       if (r.key === "shop_close_hour") SHOP_HOURS.close = Math.min(23, Math.max(1, Number(r.value) || DAY_END_HOUR_PHX));
@@ -1505,10 +1514,18 @@ const OPEN_GRACE_MIN_187 = 5;
 // clock (a down-hold already auto-resumes on clock-in). This generalizes
 // Block 195's warehouse-only 6:00 rule to the whole roster.
 const EARLY_MIN_205 = 60;
+// ===== Block 393 (Daniel 12/2, Plan 107): the CALENDAR now counts. A day marked CLOSED (a holiday or shutdown) is after hours
+// all day, like a weekend — anyone can still clock in, it just goes through the after-hours step + sign-off ("make sure, even
+// if office is closed for any reason, staff can still log after hours activity"); Flexible hours people stay normal punches.
+// A HALF day (Christmas Eve, closes 11:00) moves the close for that date only: after hours, Staying late and the day-end
+// close follow it. A forced-OPEN weekend keeps its old rule (unchanged).
+const calDs393 = (ms) => new Date(ms - PHX_OFFSET_MS).toISOString().slice(0, 10);
+const closedDay393 = (ms, hrs) => Boolean(hrs && hrs.cal393 && hrs.cal393.closed.has(calDs393(ms)));
+const closeHr393 = (ms, hrs) => { const h = hrs && hrs.cal393 && hrs.cal393.half[calDs393(ms)]; return h != null ? h : (hrs || SHOP_HOURS).close; };
 function isAfterHours(ms, hrs = SHOP_HOURS) {
   const phx = new Date(ms - PHX_OFFSET_MS);
   const dow = phx.getUTCDay(), mins = phx.getUTCHours() * 60 + phx.getUTCMinutes();
-  return dow === 0 || dow === 6 || mins < hrs.open * 60 - OPEN_GRACE_MIN_187 - EARLY_MIN_205 || mins >= hrs.close * 60;
+  return dow === 0 || dow === 6 || closedDay393(ms, hrs) || mins < hrs.open * 60 - OPEN_GRACE_MIN_187 - EARLY_MIN_205 || mins >= closeHr393(ms, hrs) * 60;   // Block 393: + closed days, half-day close
 }
 // Block 195 (owner ruling, day 3): WAREHOUSE starts earlier than the floor —
 // "make the warehouse department able to clock in at 6am." Their pre-open
@@ -1523,7 +1540,7 @@ function isAfterHoursDept(ms, hrs, dept) {
   const phx = new Date(ms - PHX_OFFSET_MS);
   const dow = phx.getUTCDay(), mins = phx.getUTCHours() * 60 + phx.getUTCMinutes();
   const openMin = hrs.open * 60 - OPEN_GRACE_MIN_187 - EARLY_MIN_205;
-  return dow === 0 || dow === 6 || mins < openMin || mins >= hrs.close * 60;
+  return dow === 0 || dow === 6 || closedDay393(ms, hrs) || mins < openMin || mins >= closeHr393(ms, hrs) * 60;   // Block 393: + closed days, half-day close
 }
 // ===== Block 389 (Daniel 12/1 08:32 + 08:39 — Plan 105): FLEXIBLE HOURS, a per-person switch (employee.flex_hours, People
 // panel, admins). Ryan C (Build, part-time, second job) clocks in very early as a normal thing: "us admins dont want push
@@ -1556,7 +1573,7 @@ const flexTag389 = (e, ms, hrs, kind) => { if (!flex389(e)) return false; const 
 // A clock-out before close cancels the session quietly. The RECOVERY card: auto-closed today and back on Home
 // after hours → "were you still working?" — Yes files the evening as after-hours from close to now.
 const STAY_LEAD_MIN_334 = 30;   // the card shows this many minutes before close
-function stayCloseMs334(nowMs, hrs) { return dayEndOf(nowMs, hrs.close); }
+function stayCloseMs334(nowMs, hrs) { return dayEndOf(nowMs, closeHr393(nowMs, hrs)); }   // Block 393: a half day closes early
 // What the Home should show: none | offer | on | recover (+ the facts the card prints). Pure; proven in t334.
 function stayState334(nowMs, hrs, lastPunch, openSess, isOpenDay) {
   const closeMs = stayCloseMs334(nowMs, hrs);
@@ -2147,7 +2164,7 @@ async function sweepForgottenClockOuts() {
     for (const ev of Object.values(latest)) {
       if (ev.kind !== "clock_in") continue;
       const inMs = new Date(ev.claimed_at).getTime();
-      const end = dayEndOf(inMs, hrsS.close);
+      const end = dayEndOf(inMs, closeHr393(inMs, hrsS));   // Block 393: a half day's close
       // Clock-in AFTER day end (opt-in Saturday / evening, Q82): give that
       // stint its own day-end at +8h so it can never run forever either.
       // v148 (owner-rep): NOBODY crosses midnight — an evening stint closes at
@@ -5410,29 +5427,47 @@ const TC_FROM362 = "2026-11-06T15:10:00.000Z";
 // Block 374 (Daniel 11/11 12:35): the ACCOUNTING MANAGER approves overtime too — the after-hours sign-off (Approve / Deny), her own sessions included (Daniel 12:41).
 // Block 377: who can mark the shop open / closed for a day — admins and the accounting manager (the same people who approve overtime)
 const canCal377 = (me) => Boolean(me && (me.role === "admin" || (me.role === "manager" && me.department === "Accounting")));
-const calPanel377 = (days) => `<div class="lane" id="cal377" style="border-color:#4a90d9"><h3>Shop calendar &mdash; open &amp; closed days</h3>
-  <p style="opacity:.6;font-size:.88rem;margin:-4px 0 10px">The shop runs Monday&ndash;Friday, 7 to 4. Mark a holiday or shutdown day <b>CLOSED</b>, or a weekend <b>OPEN</b> if the shop is working it. Days not listed follow the normal week. The whole board follows this list: the after-hours rules, pace, the day-start nudge.</p>
-  ${days.length ? days.map((d) => { const ds = String(d.cal_date).slice(0, 10); const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ds + "T12:00:00Z").getUTCDay()]; return `<div class="qrow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-    <b style="min-width:9.5em">${wd} ${ds.slice(5, 7)}/${ds.slice(8, 10)}/${ds.slice(0, 4)}</b>${d.is_open ? '<span style="color:#30d158;font-weight:800">OPEN</span>' : '<span style="color:#ff453a;font-weight:800">CLOSED</span>'}
-    <span style="flex:1;opacity:.85">${String(d.reason || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>
-    <button class="btn gray" style="padding:6px 12px;margin-top:0" onclick="cal377(this,{ action: 'remove', cal_date: '${ds}' }, true)">Remove</button></div>`; }).join("") : `<div style="opacity:.6">No exceptions listed &mdash; the normal Mon&ndash;Fri week applies.</div>`}
+// Block 393 (Plan 107): the calendar also marks PAID holidays and HALF days, and keeps WHO gets holiday pay (hourly people;
+// everyone but part-timers). Shared by Kailey's console and the admin console (one panel, one set of rules).
+const calPanel377 = (days, emps393 = null, bare393 = false) => {   /* bare393 (Fable audit): inside the admin console's own Shop calendar panel — no second box / heading, and the button styles that page lacks */ const esc393 = (x) => String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const today393 = new Date(Date.now() - 7 * 3600000).toISOString().slice(0, 10);
+  return `${bare393 ? `<style>#cal377 .btn{background:#3a3a3c;border:none;border-radius:10px;color:#fff;font-weight:700;padding:10px 16px;font-size:.95rem;cursor:pointer}#cal377 .qrow{padding:6px 0;border-bottom:1px solid var(--line)}#cal377 input[type=checkbox]{accent-color:#0a84ff}</style><div id="cal377"><h4 style="margin:18px 0 6px">Closed, half &amp; holiday days</h4>` : `<div class="lane" id="cal377" style="border-color:#4a90d9"><h3>Shop calendar &mdash; open, closed &amp; holiday days</h3>`}
+  <p style="opacity:.6;font-size:.88rem;margin:${bare393 ? "0" : "-4px"} 0 10px">${bare393 ? "" : "The shop runs Monday&ndash;Friday, 7 to 4. "}Mark a holiday or shutdown day <b>CLOSED</b> (tick <b>Paid holiday</b> if it pays), a short day <b>HALF DAY</b> (the time the shop closes), or a weekend <b>OPEN</b>. Days not listed follow the normal week. On a closed day (or after a half day closes) anyone can still clock in &mdash; it counts as after hours, like a weekend, and waits for sign-off.</p>
+  ${days.length ? days.map((d) => { const ds = String(d.cal_date).slice(0, 10); const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ds + "T12:00:00Z").getUTCDay()]; const past = ds < today393; return `<div class="qrow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap${past ? ";opacity:.6" : ""}">
+    <b style="min-width:9.5em">${wd} ${ds.slice(5, 7)}/${ds.slice(8, 10)}/${ds.slice(0, 4)}</b>${d.close_hhmm ? `<span style="color:#ff9f0a;font-weight:800">HALF DAY &middot; closes ${esc393(d.close_hhmm)}</span>` : d.is_open ? '<span style="color:#30d158;font-weight:800">OPEN</span>' : '<span style="color:#ff453a;font-weight:800">CLOSED</span>'}${d.paid_holiday ? ' <span style="color:#5eaeff;font-weight:700;border:1px solid #5eaeff66;border-radius:999px;padding:1px 9px;font-size:.85rem">Paid holiday</span>' : (d.is_open && !d.close_hhmm ? "" : ' <span style="opacity:.6;font-size:.85rem">not paid</span>')}
+    <span style="flex:1;opacity:.85">${esc393(d.reason || "")}</span>
+    ${past ? "" : `<button class="btn gray" style="padding:6px 12px;margin-top:0" onclick="cal377(this,{ action: 'remove', cal_date: '${ds}' }, true)">Remove</button>`}</div>`; }).join("") : `<div style="opacity:.6">No exceptions listed &mdash; the normal Mon&ndash;Fri week applies.</div>`}
   <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <input type="date" id="cal377d" style="background:#111;color:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px">
     <input id="cal377r" maxlength="120" placeholder="Reason (e.g. Christmas)" style="min-width:14em;background:#111;color:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px">
+    <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="cal377p" style="width:20px;height:20px"> Paid holiday</label>
+  </div>
+  <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <button class="btn" style="background:#5a1d1d;margin-top:0" onclick="cal377(this,{ action: 'set', is_open: false })">Mark CLOSED</button>
+    <button class="btn" style="background:#5a3a00;margin-top:0" onclick="cal377(this,{ action: 'set', is_open: true, half: true })">Mark HALF DAY</button> <span style="opacity:.7">closes at</span>
+    <select id="cal377h" style="background:#111;color:#fff;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px">${["10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00"].map((t) => `<option value="${t}"${t === "11:00" ? " selected" : ""}>${Number(t.slice(0, 2)) > 12 ? Number(t.slice(0, 2)) - 12 : Number(t.slice(0, 2))}:${t.slice(3)} ${Number(t.slice(0, 2)) >= 12 ? "PM" : "AM"}</option>`).join("")}</select>
     <button class="btn" style="background:#1d3a24;margin-top:0" onclick="cal377(this,{ action: 'set', is_open: true })">Mark OPEN</button>
   </div><div id="cal377m" style="min-height:1.2em;margin-top:6px;color:#ffd60a;font-size:.9rem"></div>
+  ${emps393 ? `<h4 style="margin:18px 0 4px">Holiday pay &mdash; who gets it</h4>
+  <p style="opacity:.6;font-size:.88rem;margin:0 0 8px">Hourly people. Ticked = paid holidays land on their Pay Worksheet (8 h; a half day marked paid = 8 h minus the morning worked). Untick part-timers. A tick counts from the pay period that is open now &mdash; periods already over stay as they were. To change one person for one holiday, use the Holiday pay box on the Pay Worksheet.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:6px 18px">${emps393.map((e) => `<label style="display:inline-flex;align-items:center;gap:7px;min-width:12em;padding:4px 0"><input type="checkbox" ${e.holiday_pay !== false ? "checked" : ""} style="width:20px;height:20px" onchange="hol393(this,'${e.id}')"> ${esc393(e.first_name + " " + (e.last_name || ""))}</label>`).join("")}</div>
+  <div id="hol393m" style="min-height:1.2em;margin-top:6px;color:#ffd60a;font-size:.9rem"></div>` : ""}
 <script>
   async function cal377(btn, p, sure){
     var m = document.getElementById("cal377m");
     if (sure && !btn.dataset.armed) { btn.dataset.armed = "1"; var o = btn.textContent; btn.textContent = "Sure? Tap again"; setTimeout(function(){ btn.dataset.armed = ""; btn.textContent = o; }, 4000); return; }
-    if (p.action === "set") { p.cal_date = document.getElementById("cal377d").value; p.reason = document.getElementById("cal377r").value.trim(); if (!p.cal_date) { m.textContent = "Pick the date first"; return; } }
+    if (p.action === "set") { p.cal_date = document.getElementById("cal377d").value; p.reason = document.getElementById("cal377r").value.trim(); if (!p.cal_date) { m.textContent = "Pick the date first"; return; }
+      p.paid_holiday = document.getElementById("cal377p").checked; if (p.half) { p.close_hhmm = document.getElementById("cal377h").value; delete p.half; } }
     btn.disabled = true; m.textContent = "";
     try { var r = await fetch("/api/admin/calendar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); var out = await r.json();
-      if (out.ok) { btn.textContent = "\u2713 Saved"; setTimeout(function(){ location.reload(); }, 600); return; }
-      m.textContent = out.error || "Something went wrong"; } catch (e) { m.textContent = "Network hiccup \u2014 try again"; }
+      if (out.ok) { btn.textContent = "✓ Saved"; setTimeout(function(){ location.reload(); }, 600); return; }
+      m.textContent = out.error || "Something went wrong"; } catch (e) { m.textContent = "Network hiccup — try again"; }
     btn.disabled = false; }
-</script></div>`;
+  async function hol393(cb, id){ var m = document.getElementById("hol393m"); cb.disabled = true; m.textContent = "";
+    try { var r = await fetch("/api/admin/holiday-eligible", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id, on: cb.checked }) }); var o = await r.json();
+      if (o.ok) m.textContent = "✓ Saved"; else { m.textContent = o.error || "Didn't save"; cb.checked = !cb.checked; } } catch (e) { m.textContent = "Network hiccup — try again"; cb.checked = !cb.checked; }
+    cb.disabled = false; }
+</script></div>`; };
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Block 382 (Daniel 11/16 10:45 → 11/17 09:07, Plan 102): SUPPLIES USED — the back of the paper punch card moves onto
 // the board. Production, Body Shop, Build and Warehouse log the abrasives / liquids / masking / misc they use, any time
@@ -8120,7 +8155,7 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
       <span style="opacity:.5;font-size:.85rem">The fix ALWAYS runs on its own lane on the shop board &mdash; the picked line never needs to be open, and whatever cab is on it keeps running untouched. The crew grabs the fix from the Open-fixes lane on their screens; hours ride the Fix-work bucket, never a line's pace. When it's done, it re-inspects through the sign-off on the line picked here (that list doesn't need the line free either).</span></details>
     </div>
   </div>`)}
-  ${!isAdmin && !insp188 && !acct189 ? prodLanes295(onClock, longRunners, recentDone) : ""}${acct189 ? supLane382() : ""}${acct189 && o360.cal377 ? calPanel377(o360.cal377) : ""}   <!-- Block 295: Michael's three lists, folded, at the bottom -->
+  ${!isAdmin && !insp188 && !acct189 ? prodLanes295(onClock, longRunners, recentDone) : ""}${acct189 ? supLane382() : ""}${acct189 && o360.cal377 ? calPanel377(o360.cal377, o360.hol393) : ""}   <!-- Block 295: Michael's three lists, folded, at the bottom -->
   <div class="msg err" id="err"></div>
   <p style="text-align:center"><a href="/shopboard" style="color:#8e8e93;margin-right:24px">Shop board</a>
   <a href="/logout" style="color:#8e8e93">Sign out</a></p>
@@ -9261,21 +9296,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     <td><button class="b" onclick="saveNudge(this)">Save times</button></td>
   </tr></table>
 
-  <h4 style="margin:18px 0 6px">Closed / open days</h4>
-  ${calDays.length ? `<table><tr><th>Date</th><th>Status</th><th>Reason</th><th></th></tr>
-  ${calDays.map((d) => { const ds = String(d.cal_date).slice(0, 10); const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ds + "T12:00:00Z").getUTCDay()]; return `<tr>
-    <td><b>${ds}</b> <span style="opacity:.5">${wd}</span></td>
-    <td>${d.is_open ? '<span style="color:#30d158">OPEN</span>' : '<span style="color:#ff453a">CLOSED</span>'}</td>
-    <td>${String(d.reason || "").replace(/</g, "&lt;")}</td>
-    <td><button class="back" style="color:#fff;background:#3a3a3c;border-radius:8px" onclick="arm(this,()=>removeCalDay('${ds}',this))">Remove</button></td>
-  </tr>`; }).join("")}</table>` : `<div style="opacity:.6">No exceptions listed — the normal Mon–Fri week applies.</div>`}
-
-  <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-    <input type="date" id="cal-date" style="color:#fff">
-    <input id="cal-reason" placeholder="Reason (e.g. Christmas)" style="min-width:14em">
-    <button class="b" style="background:#5a1d1d;border-color:#ff453a" onclick="saveCalendar(false,this)">Mark CLOSED</button>
-    <button class="b" style="background:#1d3a24;border-color:#30d158" onclick="saveCalendar(true,this)">Mark OPEN</button>
-  </div>
+  ${calPanel377(calDays, emps.filter((e) => e.active !== false && (e.pay_type || "hourly") === "hourly" && !isTestAcct215(e)), true)}   <!-- Block 393: the same calendar + holiday-pay panel Kailey uses -->
   </div>
 
   <div class="msg err" id="err"></div>
@@ -13906,14 +13927,30 @@ async function payrollData(startMs, endMs) {
   const dates = []; for (let ms = startMs; ms < endMs; ms += 86400000) dates.push(phxDate(ms));
   // Block 212 (v201 SPEED): the five reads are independent — one round trip
   // (same queries verbatim; isWorkDay below rides the cached calendar).
-  const [empsAll215, events, ahSess111, offRows, auto148] = await Promise.all([
-    db(`employee?select=id,first_name,last_name,active,pay_type,department&active=is.true&order=first_name,last_name`),   // Block 200: pay_type splits hourly vs salary/owner · Block 290: department keeps Marketing off the salaried footnote
+  const [empsAll215, events, ahSess111, offRows, auto148, hcal393, hadj393, hrs393] = await Promise.all([
+    db(`employee?select=id,first_name,last_name,active,pay_type,department,holiday_pay,created_at&active=is.true&order=first_name,last_name`),   // Block 393: + holiday_pay · Fable audit: + created_at (someone added after a holiday isn't paid for it)   // Block 200: pay_type splits hourly vs salary/owner · Block 290: department keeps Marketing off the salaried footnote
     dbAll252(`clock_event?select=employee_id,line_id,kind,claimed_at,voided&voided=is.false&claimed_at=gte.${new Date(startMs - 2 * 86400000).toISOString()}&claimed_at=lt.${new Date(endMs).toISOString()}&order=claimed_at.asc,id.asc`),   // Block 252: WINDOWED (2-day margin for overnight spill) + PAGED — the unbounded fetch hit Supabase's silent 1,000-row cap on Tue 9/1 and payroll went blind to everything after
 
     db(`after_hours_session?select=employee_id,started_at,ended_at,signed_off_by,declined_by,decline_reason&started_at=lt.${new Date(endMs).toISOString()}&order=started_at.asc`),
     db(`time_off_request?select=employee_id,start_date,end_date,reason,hours&status=eq.approved&start_date=lte.${dates[dates.length - 1]}&end_date=gte.${dates[0]}`).catch(() => []),
     db(`clock_event?select=employee_id,claimed_at&voided=is.false&kind=eq.clock_out_auto&claimed_at=gte.${new Date(startMs).toISOString()}&claimed_at=lt.${new Date(endMs).toISOString()}&order=claimed_at.asc`),
+    // Block 393: the paid holidays in the window + Kailey's per-person changes + the shop's normal close (a half day pays the closed hours)
+    db(`shop_calendar?select=cal_date,is_open,paid_holiday,close_hhmm,reason&paid_holiday=is.true&cal_date=gte.${dates[0]}&cal_date=lte.${dates[dates.length - 1]}&order=cal_date`).catch(() => []),
+    db(`holiday_adjust?select=employee_id,cal_date,hours,reason,set_by,set_at&cal_date=gte.${dates[0]}&cal_date=lte.${dates[dates.length - 1]}`).catch(() => []),
+    shopHours(),
   ]);
+  // ===== Block 393 (Daniel 12/2, Plan 107): PAID HOLIDAYS. Each paid holiday pays an eligible hourly person 8 h (a half day = the
+  // rest of the 8-hour day, e.g. open 7, close 11 = 4 h worked → 4 h paid — Daniel 12/2 09:55; Opus's first build said 5) — on top of anything they work that day (ruling: holiday pay + hours
+  // worked). Kailey's per-person change wins (holiday_adjust). Holiday hours never count toward the 40-hour overtime week.
+  const hols393 = (hcal393 || []).map((c) => { const ds = String(c.cal_date).slice(0, 10); let std = PAY_STD_DAY;
+    if (c.is_open !== false && c.close_hhmm && /^\d{1,2}:\d{2}$/.test(c.close_hhmm)) { const [h, m] = c.close_hhmm.split(":").map(Number); std = Math.max(0, roundQ(PAY_STD_DAY - ((h + m / 60) - hrs393.open)));   /* Daniel 12/2 09:55: a PAID half day = the 8-hour day minus the morning worked (open 7 → close 11 = 4 h worked → 4 h paid); the 11–12 lunch is never work time */ }
+    return { date: ds, std, half: c.is_open !== false && Boolean(c.close_hhmm), close: c.close_hhmm || null, reason: c.reason || "" }; });
+  const adj393 = {}; for (const a of hadj393 || []) adj393[a.employee_id + "|" + String(a.cal_date).slice(0, 10)] = a;
+  // Fable audit (12/2): the default is 0 for (a) salaried / owner people — holiday pay here is hourly payroll only; Opus's build gave
+  // them 8 h too, which listed every owner and salaried manager under "Salaried & owners" on any holiday period — and (b) anyone
+  // whose record was created AFTER the holiday (a new hire in December was getting Thanksgiving). Kailey's own change still wins.
+  const holWhy393 = (e, h) => (e.pay_type || "hourly") !== "hourly" ? "salary" : e.holiday_pay === false ? "off" : (e.created_at && phxDate(new Date(e.created_at).getTime()) > h.date) ? "new" : "";
+  const holOf393 = (e, h) => { const a = adj393[e.id + "|" + h.date]; if ((e.pay_type || "hourly") !== "hourly") return { hrs: 0, adj: null }; return a ? { hrs: roundQ(Number(a.hours) || 0), adj: a } : { hrs: holWhy393(e, h) ? 0 : h.std, adj: null }; };
   const emps = empsAll215.filter((e) => !isTestAcct215(e));   // Block 215: Zz Test-Account never reaches payroll
   // Block 235: each punch rounds to the quarter hour (6-down/7-up) BEFORE
   // pairing into work intervals — so every day naturally lands on .0/.25/.5/.75.
@@ -13966,15 +14003,17 @@ async function payrollData(startMs, endMs) {
     for (; ms < end; ms += 86400000) { const d = phxDate(ms); if (!workday[d]) continue; (off[r.employee_id] = off[r.employee_id] || {}); off[r.employee_id][d] = { type, reason: r.reason || "", hours: r.hours != null ? roundQ(Number(r.hours)) : null }; }   // Block 217: hours=null means a full standard day
   }
   const rows = emps.map((e) => {
-    const wk = worked[e.id] || {}, of = off[e.id] || {}; let reg = 0, ot = 0, sick = 0, vac = 0, unpaid = 0, ahx = 0; const byDay = {};
+    const wk = worked[e.id] || {}, of = off[e.id] || {}; let reg = 0, ot = 0, sick = 0, vac = 0, unpaid = 0, ahx = 0, hol = 0; const byDay = {};
+    const hd393 = {}; for (const h of hols393) { const x = holOf393(e, h); if (x.hrs > 0) { hd393[h.date] = x.hrs; hol = roundQ(hol + x.hrs); } }   // Block 393
     for (const d of dates) {
       const ax = roundQ((ahCut[e.id] || {})[d] || 0); ahx += ax;
       const h = roundQ(wk[d] || 0);
       let s = 0, v = 0, u = 0, otherOff = null;
-      if (of[d]) { const offH217 = of[d].hours != null ? of[d].hours : PAY_STD_DAY;   // Block 217 (Daniel): partial sick time — "sometimes they just take 2 hours or 4 hours"
+      if (of[d]) { const offH217 = of[d].hours != null ? of[d].hours : Math.max(0, PAY_STD_DAY - (hd393[d] || 0));   // Fable audit: a whole day off on a HALF-day holiday = the open hours only (3 h vacation + 5 h holiday = 8, not 13)   // Block 217 (Daniel): partial sick time — "sometimes they just take 2 hours or 4 hours"
         if (of[d].type === "sick") s = offH217; else if (of[d].type === "vacation") v = offH217; else if (of[d].type === "unpaid") u = offH217; else otherOff = of[d].reason; }   // Block 235: vacation rides exactly like sick
       sick += s; vac += v; unpaid += u;
-      if (h > 0 || s || v || u || otherOff || ax) byDay[d] = { worked: h, reg: h, ot: 0, sick: s, vac: v, unpaid: u, otherOff, ahx: ax };
+      const hl = hd393[d] || 0;   // Block 393
+      if (h > 0 || s || v || u || otherOff || ax || hl) byDay[d] = { worked: h, reg: h, ot: 0, sick: s, vac: v, unpaid: u, otherOff, ahx: ax, hol: hl };
     }
     // Block 216 (Daniel: "we are in arizona... overtime is paid ONLY when they
     // work more than 40 hours in a one week period"): WEEKLY overtime, the
@@ -13987,8 +14026,8 @@ async function payrollData(startMs, endMs) {
     dates.forEach((d216, i216) => { const w216 = Math.floor(i216 / 7);
       wkSum216[w216] = roundQ((wkSum216[w216] || 0) + roundQ(wk[d216] || 0)); });
     for (const wS of wkSum216) { const wOt = Math.max(0, roundQ(wS) - 40); ot = roundQ(ot + wOt); reg = roundQ(reg + (roundQ(wS) - wOt)); }
-    return { id: e.id, name: `${e.first_name} ${e.last_name}`, payType: e.pay_type || "hourly", reg, ot, sick, vac, unpaid, ahx, total: roundQ(reg + ot + sick + vac + unpaid), byDay };
-  }).filter((r) => r.reg || r.ot || r.sick || r.vac || r.unpaid || r.ahx || Object.keys(r.byDay).length);
+    return { id: e.id, name: `${e.first_name} ${e.last_name}`, payType: e.pay_type || "hourly", eligible393: e.holiday_pay !== false, reg, ot, sick, vac, unpaid, ahx, hol, total: roundQ(reg + ot + sick + vac + unpaid + hol), byDay };   // Block 393: + hol (never in the OT week)
+  }).filter((r) => r.reg || r.ot || r.sick || r.vac || r.unpaid || r.ahx || r.hol || Object.keys(r.byDay).length);
   // Block 200 (owner, day 4): SALARY and OWNER (n/a) people are NOT hourly
   // payroll — "she's seeing only the hours of true numbers of the hourly
   // employees." They come OUT of the tables and totals; anyone of them who
@@ -14001,7 +14040,7 @@ async function payrollData(startMs, endMs) {
   const salNotes = rows.filter((r) => (r.payType === "salary" || r.payType === "na") && !isMktDept290(deptOf290[r.id]))
     .map((r) => ({ name: r.name, label: r.payType === "salary" ? "salary" : "owner", hrs: roundQ(r.reg + r.ot) }));
   const hourlyRows = rows.filter((r) => r.payType !== "salary" && r.payType !== "na");
-  const totals = hourlyRows.reduce((a, r) => ({ reg: a.reg + r.reg, ot: a.ot + r.ot, sick: a.sick + r.sick, vac: a.vac + r.vac, unpaid: a.unpaid + r.unpaid, ahx: a.ahx + r.ahx, total: a.total + r.total }), { reg: 0, ot: 0, sick: 0, vac: 0, unpaid: 0, ahx: 0, total: 0 });
+  const totals = hourlyRows.reduce((a, r) => ({ reg: a.reg + r.reg, ot: a.ot + r.ot, sick: a.sick + r.sick, vac: a.vac + r.vac, unpaid: a.unpaid + r.unpaid, ahx: a.ahx + r.ahx, hol: a.hol + (r.hol || 0), total: a.total + r.total }), { reg: 0, ot: 0, sick: 0, vac: 0, unpaid: 0, ahx: 0, hol: 0, total: 0 });
   // v148 (owner-rep): every SYSTEM clock-out in the window gets a named note on
   // payroll's sheet — the machine closed someone's day, a human should glance
   // at it before the pay run (and can fix the punches in one tap).
@@ -14010,12 +14049,16 @@ async function payrollData(startMs, endMs) {
     .map((a) => { const d148 = phxDate(new Date(a.claimed_at).getTime()); return {
     name: nmP111[a.employee_id] || "?", date: d148, at: phxHHMM(a.claimed_at),
     link: `/manager?tc_emp=${a.employee_id}&tc_date=${d148}#timecorrections` }; });
-  return { rows: hourlyRows, dates, workdays: dates.filter((d) => workday[d]), totals, ahNotes, autoNotes, salNotes };
+  // Block 393: the worksheet's day columns = the work days PLUS any closed day / weekend someone has hours on (a holiday, or
+  // after-hours work) — the totals used to carry those hours with no column showing where they came from.
+  const holHourly393 = emps.filter((e) => (e.pay_type || "hourly") === "hourly");
+  const holList393 = hols393.map((h) => ({ ...h, people: holHourly393.map((e) => { const x = holOf393(e, h); return { id: e.id, name: `${e.first_name} ${e.last_name}`, eligible: e.holiday_pay !== false, why: holWhy393(e, h), hrs: x.hrs, adj: x.adj ? { reason: x.adj.reason || "", by: nmP111[x.adj.set_by] || "", at: x.adj.set_at } : null }; }) }));
+  return { rows: hourlyRows, dates, workdays: dates.filter((d) => workday[d] || hourlyRows.some((r) => r.byDay[d])), totals, ahNotes, autoNotes, salNotes, hols: holList393 };
 }
 function payrollPage(d, isAdmin189 = true) {   // Block 189: accounting managers open this too — their nav must not carry admin links
   const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const wd = d.workdays, dow = (ds) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ds + "T00:00:00Z").getUTCDay()];
-  const cell = (day) => { if (!day) return '<td class="c muted">·</td>'; let t = h1(day.worked); const marks = []; if (day.ot) marks.push('<span class="ot">' + h1(day.ot) + ' OT</span>'); if (day.sick) marks.push('<span class="sk">' + h1(day.sick) + ' S</span>'); if (day.vac) marks.push('<span class="vc">' + h1(day.vac) + ' V</span>'); if (day.unpaid) marks.push('<span class="up">' + h1(day.unpaid) + ' U</span>'); if (day.otherOff) marks.push('<span class="muted">' + esc(day.otherOff) + '</span>'); if (day.ahx) marks.push('<span class="up">&minus;' + h1(day.ahx) + ' AH</span>'); if (!day.worked && (day.sick || day.vac || day.unpaid)) t = day.sick ? '<span class="sk">' + h1(day.sick) + ' S</span>' : day.vac ? '<span class="vc">' + h1(day.vac) + ' V</span>' : '<span class="up">' + h1(day.unpaid) + ' U</span>'; else if (!day.worked && day.ahx) t = '<span class="up">0.0</span>'; return `<td class="c">${t}${marks.length && (day.worked || day.ahx) ? ' ' + marks.join(' ') : ''}</td>`; };   // Block 217: sick/unpaid marks carry their HOURS · Block 235: V = vacation
+  const cell = (day) => { if (!day) return '<td class="c muted">·</td>'; let t = h1(day.worked); const marks = []; if (day.ot) marks.push('<span class="ot">' + h1(day.ot) + ' OT</span>'); if (day.sick) marks.push('<span class="sk">' + h1(day.sick) + ' S</span>'); if (day.vac) marks.push('<span class="vc">' + h1(day.vac) + ' V</span>'); if (day.unpaid) marks.push('<span class="up">' + h1(day.unpaid) + ' U</span>'); if (day.hol) marks.push('<span class="hl">' + h1(day.hol) + ' H</span>'); if (day.otherOff) marks.push('<span class="muted">' + esc(day.otherOff) + '</span>'); if (day.ahx) marks.push('<span class="up">&minus;' + h1(day.ahx) + ' AH</span>'); if (!day.worked && day.hol && !(day.sick || day.vac || day.unpaid)) t = '<span class="hl">' + h1(day.hol) + ' H</span>'; else if (!day.worked && (day.sick || day.vac || day.unpaid)) t = day.sick ? '<span class="sk">' + h1(day.sick) + ' S</span>' : day.vac ? '<span class="vc">' + h1(day.vac) + ' V</span>' : '<span class="up">' + h1(day.unpaid) + ' U</span>'; else if (!day.worked && day.ahx) t = '<span class="up">0.0</span>'; return `<td class="c">${t}${marks.length && (day.worked || day.ahx) ? ' ' + marks.join(' ') : (!day.worked && day.hol && (day.sick || day.vac || day.unpaid) ? ' <span class="hl">' + h1(day.hol) + ' H</span>' : '')}</td>`; };   // Block 217: sick/unpaid marks carry their HOURS · Block 235: V = vacation
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"><link rel="manifest" href="/manifest.json"><meta name="apple-mobile-web-app-title" content="Shop Board">
 <meta name="robots" content="noindex, nofollow"><title>Shop Board — Pay Worksheet</title>${style}
@@ -14026,7 +14069,7 @@ function payrollPage(d, isAdmin189 = true) {   // Block 189: accounting managers
   td{padding:5px 7px;border-bottom:1px solid var(--line)}
   td.c,th.c{text-align:center;font-variant-numeric:tabular-nums}
   .num{text-align:right;font-variant-numeric:tabular-nums}
-  .muted{opacity:.55}.ot{color:#ff9f0a;font-size:.82em}.sk{color:#30d158;font-weight:600}.vc{color:#5eaeff;font-weight:600}.up{color:#ff6b5e;font-weight:600}   /* Block 236 (Daniel): sick GREEN, vacation BLUE — matches the Excel file */
+  .muted{opacity:.55}.ot{color:#ff9f0a;font-size:.82em}.sk{color:#30d158;font-weight:600}.vc{color:#5eaeff;font-weight:600}.up{color:#ff6b5e;font-weight:600}.hl{color:#bf8cff;font-weight:600}   /* Block 393: H = holiday, purple */   /* Block 236 (Daniel): sick GREEN, vacation BLUE — matches the Excel file */
   .csv{float:right;font-size:.82rem;color:#8e8e93}
   .per a{color:#8e8e93;margin-right:12px}.per a.on{color:#fff;font-weight:700}
   @media print{ a,.per{display:none} }
@@ -14050,16 +14093,33 @@ function payrollPage(d, isAdmin189 = true) {   // Block 189: accounting managers
   <div class="lane">
     <a class="csv" href="/supplies/report?${d.qs}" style="color:#8ec9ff;font-weight:700;margin-left:14px">&#129520; Supplies report</a><a class="csv" href="/payroll.xlsx?${d.qs}" style="color:#30d158;font-weight:700">⬇ Excel for payroll</a><a class="csv" href="/payroll.csv?${d.qs}" style="margin-right:14px">CSV</a>
     <h3>Totals for the period</h3>
-    ${d.rows.length ? `<table><tr><th>Employee</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Sick</th><th class="num">Vacation</th><th class="num">Unpaid</th><th class="num">AH not counted</th><th class="num">Total</th></tr>
-      ${d.rows.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${h1(r.reg)}</td><td class="num ${r.ot ? "ot" : ""}">${h1(r.ot)}</td><td class="num ${r.sick ? "sk" : ""}">${h1(r.sick)}</td><td class="num ${r.vac ? "vc" : ""}">${h1(r.vac)}</td><td class="num ${r.unpaid ? "up" : ""}">${h1(r.unpaid)}</td><td class="num ${r.ahx ? "up" : "muted"}">${r.ahx ? h1(r.ahx) : "·"}</td><td class="num"><b>${h1(r.total)}</b></td></tr>`).join("")}
-      <tr style="border-top:2px solid var(--line)"><td><b>All (${d.rows.length})</b></td><td class="num"><b>${h1(d.totals.reg)}</b></td><td class="num"><b>${h1(d.totals.ot)}</b></td><td class="num"><b>${h1(d.totals.sick)}</b></td><td class="num"><b>${h1(d.totals.vac)}</b></td><td class="num"><b>${h1(d.totals.unpaid)}</b></td><td class="num ${d.totals.ahx ? "up" : "muted"}"><b>${d.totals.ahx ? h1(d.totals.ahx) : "·"}</b></td><td class="num"><b>${h1(d.totals.total)}</b></td></tr></table>`
+    ${d.rows.length ? `<table><tr><th>Employee</th><th class="num">Regular</th><th class="num">Overtime</th><th class="num">Sick</th><th class="num">Vacation</th><th class="num">Unpaid</th>${(d.hols || []).length ? '<th class="num">Holiday</th>' : ""}<th class="num">AH not counted</th><th class="num">Total</th></tr>
+      ${d.rows.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${h1(r.reg)}</td><td class="num ${r.ot ? "ot" : ""}">${h1(r.ot)}</td><td class="num ${r.sick ? "sk" : ""}">${h1(r.sick)}</td><td class="num ${r.vac ? "vc" : ""}">${h1(r.vac)}</td><td class="num ${r.unpaid ? "up" : ""}">${h1(r.unpaid)}</td>${(d.hols || []).length ? `<td class="num ${r.hol ? "hl" : ""}">${h1(r.hol || 0)}</td>` : ""}<td class="num ${r.ahx ? "up" : "muted"}">${r.ahx ? h1(r.ahx) : "·"}</td><td class="num"><b>${h1(r.total)}</b></td></tr>`).join("")}
+      <tr style="border-top:2px solid var(--line)"><td><b>All (${d.rows.length})</b></td><td class="num"><b>${h1(d.totals.reg)}</b></td><td class="num"><b>${h1(d.totals.ot)}</b></td><td class="num"><b>${h1(d.totals.sick)}</b></td><td class="num"><b>${h1(d.totals.vac)}</b></td><td class="num"><b>${h1(d.totals.unpaid)}</b></td>${(d.hols || []).length ? `<td class="num"><b>${h1(d.totals.hol || 0)}</b></td>` : ""}<td class="num ${d.totals.ahx ? "up" : "muted"}"><b>${d.totals.ahx ? h1(d.totals.ahx) : "·"}</b></td><td class="num"><b>${h1(d.totals.total)}</b></td></tr></table>`
     : `<div class="muted">No hours in this pay period.</div>`}
   </div>
   ${d.rows.length ? `<div class="lane" style="overflow-x:auto">
-    <h3>Day by day <span class="muted" style="font-weight:400;font-size:.85rem">(work days only · OT = weekly overtime · S = sick · V = vacation · U = unpaid)</span></h3>
+    <h3>Day by day <span class="muted" style="font-weight:400;font-size:.85rem">(work days, plus any closed day someone has hours on · OT = weekly overtime · S = sick · V = vacation · U = unpaid · H = holiday)</span></h3>
     <table><tr><th>Employee</th>${wd.map((ds) => `<th class="c">${dow(ds)}<br><span class="muted" style="font-weight:400">${ds.slice(5)}</span></th>`).join("")}<th class="num">Total</th></tr>
       ${d.rows.map((r) => `<tr><td>${esc(r.name)}</td>${wd.map((ds) => cell(r.byDay[ds])).join("")}<td class="num"><b>${h1(r.total)}</b></td></tr>`).join("")}
     </table>
+  </div>` : ""}
+  ${(d.hols || []).length ? `<div class="lane" style="border-color:#6b4fa0" id="hol393">
+    <h3>Holiday pay <span class="muted" style="font-weight:400;font-size:.85rem">(paid holidays in this period &middot; already in the totals above &middot; never counted toward overtime)</span></h3>
+    <p class="muted" style="font-size:.85rem;margin:-4px 0 8px">Ticked people on the Shop calendar get the normal amount. To change one person for one holiday, type the hours and tap Save (0 = no holiday pay this time). <b>Back to normal</b> undoes your change.</p>
+    ${d.hols.map((h) => `<div style="margin:12px 0 4px"><b>${esc(h.date)}</b> ${dow(h.date)} &middot; ${esc(h.reason || "Holiday")} &middot; <span class="hl">${h.half ? `half day (closes ${esc(h.close)}) &mdash; ${h1(h.std)} h` : `${h1(h.std)} h`}</span></div>
+      <table><tr><th>Employee</th><th class="num">Holiday hours</th><th>Note</th><th></th></tr>
+      ${h.people.map((pp) => `<tr><td>${esc(pp.name)}${pp.why === "off" ? ' <span class="muted" style="font-size:.82rem">(not eligible)</span>' : pp.why === "new" ? ' <span class="muted" style="font-size:.82rem">(started after this holiday)</span>' : ""}</td>
+        <td class="num"><input id="hh-${pp.id}-${h.date}" value="${h1(pp.hrs)}" inputmode="decimal" style="width:4.5em;text-align:right;background:#111;color:#fff;border:1px solid ${pp.adj ? "#bf8cff" : "var(--line)"};border-radius:7px;padding:5px"></td>
+        <td>${pp.adj ? `<span class="hl" style="font-size:.85rem">changed${pp.adj.by ? " by " + esc(pp.adj.by.split(" ")[0]) : ""}</span>${pp.adj.reason ? ` &middot; <span class="muted">${esc(pp.adj.reason)}</span>` : ""}` : `<input id="hr-${pp.id}-${h.date}" placeholder="Reason (optional)" maxlength="120" style="width:13em;background:#111;color:#fff;border:1px solid var(--line);border-radius:7px;padding:5px">`}</td>
+        <td style="white-space:nowrap"><button onclick="hh393('${pp.id}','${h.date}',this)" style="background:#3a3a3c;border:none;border-radius:7px;color:#fff;padding:6px 11px;cursor:pointer">Save</button>${pp.adj ? ` <button onclick="hh393('${pp.id}','${h.date}',this,true)" style="background:none;border:none;color:#ff9f0a;cursor:pointer;text-decoration:underline">Back to normal</button>` : ""}</td></tr>`).join("")}</table>`).join("")}
+    <div id="hh393m" style="min-height:1.2em;margin-top:6px;color:#ffd60a"></div>
+    <script>async function hh393(id, ds, b, reset){ var m = document.getElementById("hh393m"), i = document.getElementById("hh-" + id + "-" + ds), r = document.getElementById("hr-" + id + "-" + ds);
+      var v = reset ? null : Number(String(i.value).replace(",", ".")); if (!reset && !(v >= 0 && v <= 24)) { m.textContent = "Type hours between 0 and 24"; i.focus(); return; }
+      b.disabled = true; m.textContent = "";
+      try { var x = await fetch("/api/payroll/holiday", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ employee_id: id, cal_date: ds, hours: v, reason: r ? r.value.trim() : "" }) }); var o = await x.json();
+        if (o.ok) { m.textContent = "\u2713 Saved"; setTimeout(function(){ location.reload(); }, 500); return; } m.textContent = o.error || "Didn't save"; } catch (e) { m.textContent = "Network hiccup \u2014 try again"; }
+      b.disabled = false; }</script>
   </div>` : ""}
   ${(d.ahNotes || []).length ? `<div class="lane" style="border-color:#7a5900">
     <h3>After-hours not counted <span class="muted" style="font-weight:400;font-size:.85rem">(excluded from the hours above)</span></h3>
@@ -14114,10 +14174,12 @@ function payrollCsv(d) {
       if (!hrs && s) return h1(s) + " S";      // sick day — marked like their "8 ST"
       if (!hrs && v) return h1(v) + " V";      // Block 235: vacation day, same shape as sick
       if (!hrs && u) return h1(u) + " U";      // unpaid day
-      if (hrs && s) return h1(hrs) + " +" + h1(s) + "S";   // Block 217: worked part of the day + partial sick hours
-      if (hrs && v) return h1(hrs) + " +" + h1(v) + "V";
-      if (hrs && u) return h1(hrs) + " +" + h1(u) + "U";
-      return hrs ? h1(hrs) : ""; });
+      const hl = c.hol ? " +" + h1(c.hol) + "H" : "";   // Block 393: a holiday rides beside whatever else the day holds
+      if (!hrs && !s && !v && !u && c.hol) return h1(c.hol) + " H";
+      if (hrs && s) return h1(hrs) + " +" + h1(s) + "S" + hl;   // Block 217: worked part of the day + partial sick hours
+      if (hrs && v) return h1(hrs) + " +" + h1(v) + "V" + hl;
+      if (hrs && u) return h1(hrs) + " +" + h1(u) + "U" + hl;
+      return hrs ? h1(hrs) + hl : ""; });
     if (cells.some((c) => c !== "")) L.push([ds, dow(ds), ...cells].map(q).join(","));
   }
   L.push(blankRow215());   // Block 215c (Daniel): a breathing row between the days and the totals
@@ -14127,6 +14189,7 @@ function payrollCsv(d) {
   L.push(["", "Sick", ...d.rows.map((r) => h1(r.sick))].map(q).join(","));       // Block 236 (Daniel): Sick + Vacation lines ALWAYS print, zeros included
   L.push(["", "Vacation", ...d.rows.map((r) => h1(r.vac))].map(q).join(","));
   if (d.rows.some((r) => r.unpaid)) L.push(["", "Unpaid", ...d.rows.map((r) => h1(r.unpaid))].map(q).join(","));
+  if ((d.hols || []).length) L.push(["", "Holiday", ...d.rows.map((r) => h1(r.hol || 0))].map(q).join(","));   // Block 393: only when the period has a paid holiday
   const pendAh = (d.ahNotes || []).filter((n) => !n.declined);
   if (pendAh.length) {
     L.push("");
@@ -14222,9 +14285,12 @@ function payrollXlsx235(d) {
       if (!hrs && s) return { t: h1(s) + " S", s: 6 };
       if (!hrs && v) return { t: h1(v) + " V", s: 7 };
       if (!hrs && u) return { t: h1(u) + " U", s: 8 };
-      if (hrs && s) return { t: h1(hrs) + " +" + h1(s) + "S", s: 6 };
-      if (hrs && v) return { t: h1(hrs) + " +" + h1(v) + "V", s: 7 };
-      if (hrs && u) return { t: h1(hrs) + " +" + h1(u) + "U", s: 8 };
+      const hl = c.hol ? " +" + h1(c.hol) + "H" : "";   // Block 393
+      if (!hrs && !s && !v && !u && c.hol) return { t: h1(c.hol) + " H", s: 5 };
+      if (hrs && s) return { t: h1(hrs) + " +" + h1(s) + "S" + hl, s: 6 };
+      if (hrs && v) return { t: h1(hrs) + " +" + h1(v) + "V" + hl, s: 7 };
+      if (hrs && u) return { t: h1(hrs) + " +" + h1(u) + "U" + hl, s: 8 };
+      if (hrs && c.hol) return { t: h1(hrs) + hl, s: 5 };
       return hrs ? roundQ(hrs) : { t: "", s: 5 }; });
     if (cells.some((c) => typeof c === "number" || c.t !== "")) row([{ t: mdy(ds), s: 3 }, { t: dow(ds), s: 3 }, ...cells]);
   }
@@ -14236,6 +14302,7 @@ function payrollXlsx235(d) {
   lblRow236("Sick", (r) => roundQ(r.sick));       // Block 236 (Daniel): Sick + Vacation lines ALWAYS print — a zero is information too
   lblRow236("Vacation", (r) => roundQ(r.vac));
   if (d.rows.some((r) => r.unpaid)) lblRow236("Unpaid", (r) => roundQ(r.unpaid));
+  if ((d.hols || []).length) lblRow236("Holiday", (r) => roundQ(r.hol || 0));   // Block 393
   const pendAh = (d.ahNotes || []).filter((n) => !n.declined);
   if (pendAh.length) { row([]);
     row([{ t: `NOTE: ${h1(pendAh.reduce((a, n) => a + n.hrs, 0))} after-hours hours (${pendAh.map((n) => `${n.name} ${n.date}`).join(" · ")}) are NOT in this sheet — they're awaiting sign-off. Approve or deny them in the app, then re-download.`, s: 11 }], { ht: 30 });
@@ -18545,7 +18612,8 @@ const handleRequest355 = async (req, res) => {
       // lunch / end-of-day punches) + Tools menu of Pay Worksheet & Reports.
       // No cab lines, no inspection — she thinks in punches, not lines.
       const acct189 = me.role === "manager" && me.department === "Accounting";
-      const cal377P = acct189 ? db(`shop_calendar?select=cal_date,is_open,reason&cal_date=gte.${phxDate(Date.now())}&order=cal_date`).catch(() => []) : null;   // Block 377: her calendar — rides beside the console's waves
+      const cal377P = acct189 ? db(`shop_calendar?select=cal_date,is_open,reason,paid_holiday,close_hhmm&cal_date=gte.${phxDate(Date.now() - 40 * 86400000)}&order=cal_date`).catch(() => []) : null;   // Block 393: + paid / half day, and the last 40 days (a holiday in the open pay period stays in view)
+      const hol393P = acct189 ? db(`employee?select=id,first_name,last_name,holiday_pay,pay_type&active=is.true&pay_type=eq.hourly&order=first_name`).then((r) => r.filter((e) => !isTestAcct215(e))).catch(() => null) : null;   // Block 377: her calendar — rides beside the console's waves
       const insp188 = me.role === "manager" && me.department !== "Production" && !acct189;
       // Block 360 (Daniel 11/5 11:01, Plan 84): an ADMIN's console folds every section; the four line cards load only when opened
       // (?part=line99-N fetches one). A line card's per-cab work (the sign-off checklist, the fix status) is skipped until then.
@@ -18978,7 +19046,7 @@ const handleRequest355 = async (req, res) => {
       // Block 61: projected finish per in-progress cab, shown on each active
       // line card. Same shared helper as /coverage + /meeting (one board read).
       const { byOrder: mgrProj } = proj212;
-      return send(200, "text/html; charset=utf-8", managerPage(rows, reworkReasons, me.role === "admin", onClock, longRunners, recentDone, Boolean(repTog && repTog.enabled), afterHours, (insp188 || acct189) ? false : canCloseLines, (insp188 || acct189) ? null : tc, downReasons, timeoff, fixjob, mgrProj, insp188, acct189, tcard191, odd215, canInspect321(me), { fold: fold360, part: part360, tcOpen: Boolean(tcEmpSel), ...(acct189 ? { cal377: await cal377P } : {}) }));   // Block 360: the admin folds · Block 321: sign-off/send-back controls only for Body Shop managers + admins
+      return send(200, "text/html; charset=utf-8", managerPage(rows, reworkReasons, me.role === "admin", onClock, longRunners, recentDone, Boolean(repTog && repTog.enabled), afterHours, (insp188 || acct189) ? false : canCloseLines, (insp188 || acct189) ? null : tc, downReasons, timeoff, fixjob, mgrProj, insp188, acct189, tcard191, odd215, canInspect321(me), { fold: fold360, part: part360, tcOpen: Boolean(tcEmpSel), ...(acct189 ? { cal377: await cal377P, hol393: await hol393P } : {}) }));   // Block 360: the admin folds · Block 321: sign-off/send-back controls only for Body Shop managers + admins
     }
 
     // Q92 (part 2): THE MEETING PACK — a read-only living snapshot. Manager +
@@ -21294,7 +21362,7 @@ self.addEventListener("notificationclick", (e) => {
       // (same queries verbatim; only the awaiting moved).
       const today = phxDate(Date.now());
       const [emps, tmpls, toggles, cabRows, allNums, hrsAdmin, pickRows, products, calDays, ntRows, ahRowsA] = await Promise.all([
-        db("employee?select=id,first_name,last_name,role,department,lines,active,pin_hash,temp_pin,must_change_pin,mobile,email,notify_push,notify_sms,notify_email,pay_type,panel_prep,flex_hours&order=active.desc,first_name"),   // Block 200: pay_type feeds the People panel · Block 301: panel_prep
+        db("employee?select=id,first_name,last_name,role,department,lines,active,pin_hash,temp_pin,must_change_pin,mobile,email,notify_push,notify_sms,notify_email,pay_type,panel_prep,flex_hours,holiday_pay&order=active.desc,first_name"),   // Block 200: pay_type feeds the People panel · Block 301: panel_prep
         db("build_template?select=id,family&order=family"),
         db("feature_toggle?select=key,enabled&order=key"),
         // Q110: the cab-number editor works the OPEN cabs (upcoming through
@@ -21309,7 +21377,7 @@ self.addEventListener("notificationclick", (e) => {
         // Q86: per-product completion-photo minimums.
         db("product?select=part_number,family,photo_min&order=family,part_number"),
         // Q91: the shop calendar (upcoming overrides only) + the nudge times.
-        db(`shop_calendar?select=cal_date,is_open,reason&cal_date=gte.${today}&order=cal_date`).catch(() => []),
+        db(`shop_calendar?select=cal_date,is_open,reason,paid_holiday,close_hhmm&cal_date=gte.${phxDate(Date.now() - 40 * 86400000)}&order=cal_date`).catch(() => []),   // Block 393: + paid / half day, last 40 days
         db(`shop_setting?select=key,value&key=in.(nudge_mon,nudge_tue,nudge_wed,nudge_thu,nudge_fri)`).catch(() => []),
         // Block 108: the after-hours SIGN-OFF queue.
         db(`after_hours_session?select=id,employee_id,line_id,approved_by,reason,plan,wrap_note,started_at,ended_at,confirmed_by&signed_off_by=is.null&declined_by=is.null&order=started_at.desc&limit=20`),
@@ -22251,7 +22319,7 @@ self.addEventListener("notificationclick", (e) => {
       const [me377] = await db(`employee?select=id,role,department&id=eq.${sid377}`);
       if (!canCal377(me377)) return json(403, { ok: false, error: "Admins and the accounting manager only" });
       const adminId = sid377;
-      const { action, cal_date, is_open, reason } = await body(req);
+      const { action, cal_date, is_open, reason, paid_holiday, close_hhmm } = await body(req);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(String(cal_date || "")) || isNaN(new Date(cal_date + "T12:00:00Z").getTime()))
         return json(400, { ok: false, error: "Pick a real date first" });
       if (action === "remove") {
@@ -22260,12 +22328,76 @@ self.addEventListener("notificationclick", (e) => {
       } else {
         // upsert: clear any prior override for the date, then set the new one
         await db(`shop_calendar?cal_date=eq.${cal_date}`, { method: "DELETE" });
+        // Block 393: a closed day may be a PAID holiday; a HALF day = open, closes early (and may be paid for the closed hours)
+        let half393 = null;
+        if (close_hhmm != null && close_hhmm !== "") { const mH = /^(\d{1,2}):(\d{2})$/.exec(String(close_hhmm)); const hrsC = await shopHours();
+          const v = mH ? Number(mH[1]) + Number(mH[2]) / 60 : NaN;
+          if (!(v > hrsC.open && v < hrsC.close) || Number(mH[2]) % 15) return json(400, { ok: false, error: `A half day closes between ${hrsC.open}:15 and ${hrsC.close - 1}:45, on the quarter hour` });
+          half393 = `${String(Number(mH[1])).padStart(2, "0")}:${mH[2]}`; }
         await db("shop_calendar", { method: "POST", body: JSON.stringify({
-          cal_date, is_open: Boolean(is_open), reason: String(reason || "").slice(0, 120) || null, created_by: adminId }) });
-        logEvent("calendar.set", adminId, { cal_date, is_open: Boolean(is_open) });
+          cal_date, is_open: half393 ? true : Boolean(is_open), reason: String(reason || "").slice(0, 120) || null, created_by: adminId,
+          paid_holiday: Boolean(paid_holiday) && (half393 != null || !is_open), close_hhmm: half393 }) });
+        logEvent("calendar.set", adminId, { cal_date, is_open: half393 ? true : Boolean(is_open), paid_holiday: Boolean(paid_holiday) && (half393 != null || !is_open), close_hhmm: half393 });
       }
       SHOP_CAL.loadedAt = 0; // next read refreshes immediately
+      SHOP_HOURS.loadedAt = 0;   // Block 393: the after-hours rule reads the calendar too
       return json(200, { ok: true });
+    }
+
+    // Block 393: ONE PERSON, ONE HOLIDAY — Kailey changes the hours (0 = none this time) or puts them back to normal; audited.
+    if (url.pathname === "/api/payroll/holiday" && req.method === "POST") {
+      const sidH = await liveSession(req); if (!sidH) return json(401, { ok: false, error: "Signed out — sign in again" });
+      const [meH] = await db(`employee?select=id,role,department&id=eq.${sidH}`);
+      if (!canCal377(meH)) return json(403, { ok: false, error: "Admins and the accounting manager only" });
+      const bH = await body(req);
+      if (!isUuid(String(bH.employee_id || "")) || !/^\d{4}-\d{2}-\d{2}$/.test(String(bH.cal_date || ""))) return json(400, { ok: false, error: "Unknown person or date" });
+      const [[calH], [empH], [prevH]] = await Promise.all([
+        db(`shop_calendar?select=cal_date,paid_holiday&cal_date=eq.${bH.cal_date}`),
+        db(`employee?select=id,first_name,pay_type&id=eq.${bH.employee_id}`),
+        db(`holiday_adjust?select=hours,reason&employee_id=eq.${bH.employee_id}&cal_date=eq.${bH.cal_date}`),
+      ]);
+      if (!calH || !calH.paid_holiday) return json(400, { ok: false, error: "That day isn't a paid holiday on the Shop calendar" });
+      if (!empH || (empH.pay_type || "hourly") !== "hourly") return json(400, { ok: false, error: "Holiday pay here is for hourly people" });
+      await db(`holiday_adjust?employee_id=eq.${empH.id}&cal_date=eq.${bH.cal_date}`, { method: "DELETE" });
+      if (bH.hours === null || bH.hours === undefined) { logEvent("holiday.reset", sidH, { employee_id: empH.id, cal_date: bH.cal_date, was: prevH ? Number(prevH.hours) : null }); return json(200, { ok: true }); }
+      const hv = Number(bH.hours); if (!(hv >= 0 && hv <= 24)) return json(400, { ok: false, error: "Type hours between 0 and 24" });
+      const hq = Math.round(hv * 4) / 4, rsn = String(bH.reason || "").trim().slice(0, 120) || (prevH && prevH.reason) || null;   // Fable audit: a changed line shows no reason box — re-saving keeps the reason it had
+      await db("holiday_adjust", { method: "POST", body: JSON.stringify({ employee_id: empH.id, cal_date: bH.cal_date, hours: hq, reason: rsn, set_by: sidH, set_at: new Date().toISOString() }) });
+      logEvent("holiday.adjusted", sidH, { employee_id: empH.id, cal_date: bH.cal_date, hours: hq, reason: rsn, was: prevH ? Number(prevH.hours) : null });
+      return json(200, { ok: true });
+    }
+
+    // Block 393: WHO GETS HOLIDAY PAY — Kailey + admins (the calendar people); hourly people only; audited.
+    if (url.pathname === "/api/admin/holiday-eligible" && req.method === "POST") {
+      const sid393 = await liveSession(req); if (!sid393) return json(401, { ok: false, error: "Signed out — sign in again" });
+      const [me393] = await db(`employee?select=id,role,department&id=eq.${sid393}`);
+      if (!canCal377(me393)) return json(403, { ok: false, error: "Admins and the accounting manager only" });
+      const b393 = await body(req);
+      if (!isUuid(String(b393.id || ""))) return json(400, { ok: false, error: "Unknown person" });
+      const [who393] = await db(`employee?select=id,pay_type,holiday_pay&id=eq.${b393.id}`);
+      if (!who393) return json(404, { ok: false, error: "Unknown person" });
+      if ((who393.pay_type || "hourly") !== "hourly") return json(400, { ok: false, error: "Holiday pay here is for hourly people" });
+      // Fable audit (12/2): the tick is "from now on" — it also covers the pay period that is still open, but it must never rewrite a
+      // period that is already over (unticking someone in January would have erased their Thanksgiving from November's worksheet).
+      // So the paid holidays of finished periods (last 400 days) are pinned at what this person had, as ordinary per-person lines.
+      const was393 = who393.holiday_pay !== false; let kept393 = 0;
+      if (was393 !== Boolean(b393.on)) {
+        const perNow = payPeriod(new URLSearchParams("preset=this")), backDs = phxDate(Date.now() - 400 * 86400000);
+        const [oldH, oldA, hrsK, [mk393]] = await Promise.all([
+          db(`shop_calendar?select=cal_date,is_open,close_hhmm&paid_holiday=is.true&cal_date=gte.${backDs}&cal_date=lt.${perNow.from}`),
+          db(`holiday_adjust?select=cal_date&employee_id=eq.${who393.id}&cal_date=gte.${backDs}&cal_date=lt.${perNow.from}`),
+          shopHours(), db(`employee?select=created_at&id=eq.${who393.id}`),
+        ]);
+        const has = new Set(oldA.map((a) => String(a.cal_date).slice(0, 10)));
+        const pins = oldH.map((c) => String(c.cal_date).slice(0, 10)).filter((ds) => !has.has(ds)).map((ds) => { const c = oldH.find((x) => String(x.cal_date).slice(0, 10) === ds); let std = PAY_STD_DAY;
+          if (c.is_open !== false && c.close_hhmm && /^\d{1,2}:\d{2}$/.test(c.close_hhmm)) { const [h, m] = c.close_hhmm.split(":").map(Number); std = Math.max(0, roundQ(PAY_STD_DAY - ((h + m / 60) - hrsK.open))); }
+          const isNew = mk393 && mk393.created_at && phxDate(new Date(mk393.created_at).getTime()) > ds;
+          return { employee_id: who393.id, cal_date: ds, hours: was393 && !isNew ? std : 0, reason: `Kept as it was — the Holiday pay tick changed ${phxDate(Date.now())}`, set_by: sid393, set_at: new Date().toISOString() }; });
+        if (pins.length) { await db("holiday_adjust", { method: "POST", body: JSON.stringify(pins) }); kept393 = pins.length; }
+      }
+      await db(`employee?id=eq.${who393.id}`, { method: "PATCH", body: JSON.stringify({ holiday_pay: Boolean(b393.on) }) });
+      logEvent("employee.holiday_pay", sid393, { employee_id: who393.id, on: Boolean(b393.on), was: was393, kept_past_holidays: kept393 });
+      return json(200, { ok: true, kept: kept393 });
     }
 
     // Q91: DAY-START NUDGE TIMES — per-weekday HH:MM (Phoenix).
