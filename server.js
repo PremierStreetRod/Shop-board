@@ -7695,6 +7695,22 @@ const A360_JS = `<style>.a360 .fbody>.lane>h3:first-child{display:none}.a360[dat
     var d = t ? (t.tagName === "DETAILS" ? t : t.closest("details.a360")) : document.getElementById("f360-" + id);
     if (d && !d.open) { d.open = true; if (!t) { e.preventDefault(); d.scrollIntoView(); } } }, true);
 })();</script>`;
+// ===== Block 394 (Daniel 12/2 10:40): KAILEY's (Accounting) Manager console folds every card — the admin's Block 360 look
+// (title + count + one line + Show/Hide, remembered per device). force = open on this load whatever the device remembered (K394_JS opens it)
+// (a timecard picked via ?tc_emp= — "Open their timecard", the person picker, a save that reloads).
+const af394 = (id, title, blurb, count, html, force) => !String(html || "").trim() ? html
+  : `<details class="fold295 a360" id="f394-${id}" data-fold="k394-${id}"${force ? " data-force394" : ""}><summary><span><b>${title}</b>${count != null ? ` <span class="cnt">${count}</span>` : ""}<span class="blurb">${blurb}</span></span><span class="tog">+ Show</span></summary><div class="fbody">${html}</div></details>`;
+const K394_JS = `<script>(function(){
+  // Fable audit: a card the PAGE opens (a picked timecard, a bell link) is open for this visit only — the device keeps what SHE chose.
+  function tmp(d){ if (!d || d.open) return; var k = "mgrfold295:" + d.dataset.fold, v = null; try { v = localStorage.getItem(k); } catch (x) {} d._k394 = { k: k, v: v }; d.open = true; }
+  document.addEventListener("toggle", function(e){ var d = e.target, w = d && d._k394; if (!w) return; d._k394 = null; try { if (w.v === null) localStorage.removeItem(w.k); else localStorage.setItem(w.k, w.v); } catch (x) {} }, true);
+  function go(){ document.querySelectorAll("details[data-force394]").forEach(tmp);
+    var id = location.hash ? location.hash.slice(1) : "", h = id ? document.getElementById(id) : null;
+    // the bell's old "#timecorrections" links: her console has no such lane — they mean her timecard editor (the oddities, when there are any, are already open at the top)
+    if (!h && id === "timecorrections") { tmp(document.getElementById("f394-tc")); h = (!document.querySelector("details[data-force394]") && document.getElementById("oddities215")) || document.getElementById("f394-tc"); }
+    if (h) { tmp(h.tagName === "DETAILS" ? h : h.closest("details.fold295")); setTimeout(function(){ h.scrollIntoView(); }, 0); } }
+  document.addEventListener("DOMContentLoaded", go); window.addEventListener("hashchange", go);   // hashchange: the bell tapped while already on this console
+})();</script>`;
 const FOLD_CSS_295 = `<style>
   .fold295{border:1px solid var(--line);border-radius:14px;margin-bottom:10px;background:var(--card)}
   .fold295>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px}
@@ -7785,7 +7801,19 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
   </div>`}
   <style>details.t95>summary::-webkit-details-marker{display:none}</style>
   <h2>Manager${insp188 ? ` <span style="opacity:.5;font-size:1rem;font-weight:400">— inspection</span>` : acct189 ? ` <span style="opacity:.5;font-size:1rem;font-weight:400">— time &amp; pay</span>` : ""}</h2>
-  ${o360.fold ? FOLD_CSS_295 + A360_JS /* Block 360: the admin's folds — on the same line so every other manager's page stays byte-identical */ : ""}${!isAdmin && !insp188 && !acct189 ? FOLD_CSS_295 + `<div class="x295">Your lines, the cab on each, and anything waiting on you. The other lists are folded below &mdash; tap <b>+ Show</b> to open one; the tablet remembers.</div>` : ""}
+  ${acct189 && odd215.length ? `
+  <!-- Block 215 (Daniel: "ANY oddities you find within regards to payroll or
+       punches should be displayed... so accounting KNOWS to fix it"): the
+       ODDITIES lane — the same alternation math the editor uses, run over
+       EVERYONE's last 14 days, surfaced instead of waiting to be found.
+       Each row opens that person + day in the editor below. -->
+  <div class="lane" id="oddities215" style="border-color:#7a5900"><h3>&#9888; Payroll oddities — worth a look</h3>
+    ${odd215.map((o) => `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">
+      <b>${o.name}</b> <span style="opacity:.7">${o.ds}</span> <span style="color:#ffd60a">${o.bits}</span>
+      <a href="/manager?tc_emp=${o.emp}&tc_date=${o.ds}#timecard191" style="margin-left:auto;background:#1c1c1e;border:1px solid #7a5900;border-radius:10px;color:#ffd60a;padding:7px 14px;text-decoration:none;font-weight:700">Open their timecard</a>
+    </div>`).join("")}
+    <div style="opacity:.5;font-size:.85rem;margin-top:8px">Checked daily over the last 14 days: extra INs/OUTs (usually double-taps), days with no clock-out, and days the system auto-closed. Fix them here before the pay run.</div>
+  </div>` : "" /* Block 394 (Daniel 12/2 11:16): needs her now → always open, at the top; nothing to fix → not shown at all. No HTML comment / newline here: every other console stays byte-identical */}${acct189 ? FOLD_CSS_295 + A360_JS + K394_JS + `<div class="x295">The cards below are folded &mdash; tap <b>+ Show</b> to open one. This device remembers which you leave open.</div>` : ""}${o360.fold ? FOLD_CSS_295 + A360_JS /* Block 360: the admin's folds — on the same line so every other manager's page stays byte-identical */ : ""}${!isAdmin && !insp188 && !acct189 ? FOLD_CSS_295 + `<div class="x295">Your lines, the cab on each, and anything waiting on you. The other lists are folded below &mdash; tap <b>+ Show</b> to open one; the tablet remembers.</div>` : ""}
   ${isAdmin ? ahLane300(afterHours, isAdmin, insp188, acct189) : ""}   <!-- Block 300: a pay decision waits at the top, not the 4th lane -->
   ${isAdmin && !insp188 && !acct189 ? af360(o360.fold, "oc", "On the clock", "Who's punched in right now — the Clock out button is for the tap somebody forgot", onClock.length, ocLane293(onClock)) : ""}   <!-- Block 293: Accounting gets this lane at the BOTTOM · Block 295: the Production manager gets it FOLDED at the bottom (prodLanes295) -->
   ${isAdmin && !insp188 && !acct189 && longRunners.length ? af360(o360.fold, "rl", "Running long", "Steps open well past their usual time — a nudge, not a verdict", longRunners.length, `
@@ -7975,20 +8003,7 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
       ${timeoff.upcoming.map((t) => `<div class="qrow">${t.who} · ${t.dates}${t.reason ? ` · ${t.reason}` : ""}</div>`).join("")}</div>`
       : `<div style="opacity:.6">Nobody's out on the books ahead.</div>`}
   </div>`)}
-  ${acct189 ? `
-  <!-- Block 215 (Daniel: "ANY oddities you find within regards to payroll or
-       punches should be displayed... so accounting KNOWS to fix it"): the
-       ODDITIES lane — the same alternation math the editor uses, run over
-       EVERYONE's last 14 days, surfaced instead of waiting to be found.
-       Each row opens that person + day in the editor below. -->
-  <div class="lane" id="oddities215" style="border-color:#7a5900"><h3>&#9888; Payroll oddities — worth a look</h3>
-    ${odd215.length ? odd215.map((o) => `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">
-      <b>${o.name}</b> <span style="opacity:.7">${o.ds}</span> <span style="color:#ffd60a">${o.bits}</span>
-      <a href="/manager?tc_emp=${o.emp}&tc_date=${o.ds}#timecard191" style="margin-left:auto;background:#1c1c1e;border:1px solid #7a5900;border-radius:10px;color:#ffd60a;padding:7px 14px;text-decoration:none;font-weight:700">Open their timecard</a>
-    </div>`).join("") : `<div style="color:#30d158;font-weight:700">&#10003; No punch oddities in the last 14 days.</div>`}
-    <div style="opacity:.5;font-size:.85rem;margin-top:8px">Checked daily over the last 14 days: extra INs/OUTs (usually double-taps), days with no clock-out, and days the system auto-closed. Fix them here before the pay run.</div>
-  </div>` : ""}
-  ${acct189 && tcard191 ? `
+  ${acct189 && tcard191 ? af394("tc", "Edit timecards", "Pick a person &mdash; this pay period and last, with times you can fix, remove or add", null, `
   <!-- Block 191: the accounting TIMECARD EDITOR — person → last 14 days,
        stints (IN → OUT) with editable times, Remove, Add. No lines, no
        punch jargon. Rides the audited /api/punch/correct endpoint. -->
@@ -8087,8 +8102,8 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
     </div>${fold293 ? `</details>` : ""}`; }).join("")}
     <div style="opacity:.55;font-size:.9rem">Times are Phoenix. A day with lunch is two rows — add 07:00–11:00, then 12:00–16:00. <b>Whole day</b> is for anyone who doesn't punch a clock (Scott): one tap enters the day as normal worked hours from the start time you set. Every change lands on the timecard with your reason. You can reach back through all of LAST pay period; anything older needs Daniel.</div>
     ` : `<div style="opacity:.6;font-size:1.05rem">Pick a person to see this pay period and last pay period of hours.</div>`}
-  </div>` : ""}
-  ${acct189 ? ocLane293(onClock) : ""}   <!-- Block 293: Kailey's On-the-clock lane lives at the bottom -->
+  </div>`, o360.tcOpen) : ""}
+  ${acct189 ? af394("oc", "On the clock", "Who is punched in right now", onClock.length, ocLane293(onClock)) : ""}   <!-- Block 293: Kailey's On-the-clock lane lives at the bottom -->
   ${!insp188 && (isAdmin || acct189) && tc ? af360(o360.fold, "tc", "Time corrections", "Move, void or add a punch — every change needs a note and is audited", null, `   /* Block 295: the Production manager loses the punch-level corrector (accounting/admin thing); admins + Accounting keep it */
   <!-- Q111 pt 2: the missed-punch corrector — the reason the physical punch
        clock can retire. Pick a person and a Phoenix day; MOVE a punch that
@@ -8155,7 +8170,7 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
       <span style="opacity:.5;font-size:.85rem">The fix ALWAYS runs on its own lane on the shop board &mdash; the picked line never needs to be open, and whatever cab is on it keeps running untouched. The crew grabs the fix from the Open-fixes lane on their screens; hours ride the Fix-work bucket, never a line's pace. When it's done, it re-inspects through the sign-off on the line picked here (that list doesn't need the line free either).</span></details>
     </div>
   </div>`)}
-  ${!isAdmin && !insp188 && !acct189 ? prodLanes295(onClock, longRunners, recentDone) : ""}${acct189 ? supLane382() : ""}${acct189 && o360.cal377 ? calPanel377(o360.cal377, o360.hol393) : ""}   <!-- Block 295: Michael's three lists, folded, at the bottom -->
+  ${!isAdmin && !insp188 && !acct189 ? prodLanes295(onClock, longRunners, recentDone) : ""}${acct189 ? af394("sup", "&#129520; Supplies list", "What the staff pick from on + Supplies used &mdash; and the link to the Supplies report", null, supLane382()) : ""}${acct189 && o360.cal377 ? af394("cal", "Shop calendar &amp; holiday pay", "Closed days, half days, paid holidays &mdash; and who gets holiday pay", null, calPanel377(o360.cal377, o360.hol393)) : ""}   <!-- Block 295: Michael's three lists, folded, at the bottom -->
   <div class="msg err" id="err"></div>
   <p style="text-align:center"><a href="/shopboard" style="color:#8e8e93;margin-right:24px">Shop board</a>
   <a href="/logout" style="color:#8e8e93">Sign out</a></p>
