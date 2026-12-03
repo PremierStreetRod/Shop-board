@@ -2397,6 +2397,20 @@ function css(){
 }
 function itemsById(){ var m = {}; (S.st.items || []).forEach(function(i){ m[i.id] = i; }); (S.st.gone || []).forEach(function(i){ if (!m[i.id]) m[i.id] = i; }); return m; }
 function cabId(){ return S.cab && S.cab.id ? S.cab.id : null; }
+// Block 398: Body supplies split across 2–4 cabs. The screen's "cab" is then "split:<id,id,…>"; a split entry is ONE row on screen
+// (the total he typed) standing for one row per cab on the server (sk = the shared split key; ids = cab → that cab's row).
+function isSplit(bId){ return typeof bId === "string" && bId.indexOf("split:") === 0; }
+function rowCab(r){ return r.sk ? "split:" + r.sk : (r.build_id || null); }
+function mkRow(itemId, bId){ var it = itemsById()[itemId], sp = isSplit(bId);
+  var r = { id: null, item_id: itemId, unit: it ? it.unit : "each", qty: 0, build_id: sp ? null : (bId || null), line_id: S.cab && S.cab.line_id || null, cab: bId ? cabTxt(S.cab) : "", shop: !bId && Boolean(S.cab && S.cab.shop) };
+  if (sp) { r.sk = bId.slice(6); r.split = r.sk.split(","); r.ids = {}; r.k = "g|" + itemId + "|" + r.sk; }
+  S.st.today.push(r); return r; }
+function grp398(rows){ var out = [], g = {};
+  (rows || []).forEach(function(r){ if (!r.sk) { out.push(r); return; }
+    var key = "g|" + (r.item_id || "wi:" + r.write_in) + "|" + r.sk, x = g[key];
+    if (!x) { x = g[key] = { id: null, saved: true, k: key, item_id: r.item_id, write_in: r.write_in, unit: r.unit, qty: 0, build_id: null, line_id: r.line_id, sk: r.sk, split: r.sk.split(","), ids: {}, cab: "÷" + r.sk.split(",").length + " cabs", shop: false }; out.push(x); }
+    x.qty = Math.round((x.qty + (Number(r.qty) || 0)) * 100) / 100; x.ids[r.build_id] = r.id; });
+  return out; }
 function cabTxt(c){ return c && c.id ? (c.label || "cab") : c && c.shop ? "Shop use — not billed" : "— tap to pick the cab —"; }
 // Block 391 (Daniel 12/1, Plan 106): nothing is filed under "Shop" by default any more. When the app can't tell the cab, the
 // person picks it once (the cabs they worked today first, then the cabs at their station; "Shop use — not billed" is the small
@@ -2404,16 +2418,33 @@ function cabTxt(c){ return c && c.id ? (c.label || "cab") : c && c.shop ? "Shop 
 function needPick(){ return !(S.cab && (S.cab.id || S.cab.shop)); }
 var WHY391 = { today: "logged today", worked: "you worked it today", station: "" };
 function pickHtml(q){
+  if (S.view.multi) return multiHtml();   // Block 398
   var ch = (S.st && S.st.choices) || [], bId = cabId(), seen = {}, h = '<div class="gh"><span>' + q + '</span></div>';
   ch.forEach(function(c){ seen[c.id] = 1; h += '<button class="pk' + (bId === c.id ? " a" : "") + '" data-a="pickcab" data-c="' + c.id + '">' + esc(c.label) + ' <span class="mut">· ' + esc(c.where || "") + '</span>' + (WHY391[c.why] ? '<span class="wy">' + WHY391[c.why] + '</span>' : '') + '</button>'; });
   if (!ch.length && !S.view.all) h += '<div class="mut" style="padding:6px 2px">No cab found for you today.</div>';
   if (S.view.all) { (S.cabs || []).forEach(function(c){ if (!seen[c.id]) h += '<button class="pk' + (bId === c.id ? " a" : "") + '" data-a="pickcab" data-c="' + c.id + '">' + esc(c.label) + ' <span class="mut">· ' + esc(c.where || "") + '</span></button>'; }); if (!S.cabs) h += '<div class="mut" style="margin-top:8px">Loading cabs…</div>'; }
   else h += '<button class="pk" data-a="allcabs" style="background:#1c1c1e;border:1px dashed #48484a">🔍 Another cab — show all</button>';
+  if (S.st && S.st.dept === "Body Shop") h += '<button class="pk" data-a="multion" style="background:#12233a;border:1px solid #0a84ff;margin-top:12px">➗ Working on several cabs? <b>Split it across 2–4 cabs</b></button>';   // Block 398
   h += '<button class="pk shop' + (S.cab && S.cab.shop ? " a" : "") + '" data-a="pickcab" data-c="shop">Shop use — not for a customer’s cab (not billed)</button>';
   return h;
 }
+// Block 398: tick 2–4 cabs → each supply splits evenly across them (remembered for the day, like a single pick)
+function multiHtml(){
+  var t = S.view.ticks || [], seen = {}, all = ((S.st && S.st.choices) || []).concat(S.view.all ? (S.cabs || []) : []), h = '<div class="gh"><span>Tick the cabs you’re working on (2–4)</span></div>';
+  all.forEach(function(c){ if (seen[c.id]) return; seen[c.id] = 1; var on = t.indexOf(c.id) > -1;
+    h += '<button class="pk' + (on ? " a" : "") + '" data-a="tickcab" data-c="' + c.id + '">' + (on ? "☑ " : "☐ ") + esc(c.short || c.label) + ' <span class="mut">· ' + esc(c.where || "") + '</span></button>'; });
+  if (!S.view.all) h += '<button class="pk" data-a="allcabs" style="background:#1c1c1e;border:1px dashed #48484a">🔍 Another cab — show all</button>';
+  var ok = t.length >= 2 && t.length <= 4;
+  h += '<button class="big ' + (ok ? "ok" : "no") + '" data-a="usesplit"' + (ok ? "" : " disabled") + '>' + (ok ? "Split evenly across these " + t.length + " cabs" : "Tick 2 to 4 cabs") + '</button>';
+  h += '<div class="mut" style="font-size:.85rem;margin-top:6px">Each supply you log is shared evenly — 3 sheets over 3 cabs = 1 sheet on each. The cabs are remembered for the rest of today.</div>';
+  return h + '<button class="lk" data-a="multioff">← One cab instead</button>';
+}
+function afterPick(){
+  S.view.pick = false; S.view.all = false; S.view.multi = false; S.view.ticks = []; var pn = S.view.pend; S.view.pend = null;
+  if (pn === "wi") { S.view.wi = true; render(); var wb2 = el("sup382wrb"); if (wb2) wb2.style.display = "block"; var wt2 = el("sup382wt"); if (wt2) wt2.focus(); return; }
+  if (pn) S.view.pk = pn; render(); }
 function rowsToday(){ return (S.st && S.st.today) || []; }
-function rowFor(itemId, bId){ var r = rowsToday(); for (var i = 0; i < r.length; i++) if (r[i].item_id === itemId && (r[i].build_id || null) === (bId || null)) return r[i]; return null; }
+function rowFor(itemId, bId){ var r = rowsToday(); for (var i = 0; i < r.length; i++) if (r[i].item_id === itemId && rowCab(r[i]) === (bId || null)) return r[i]; return null; }   // Block 398: a split line is its own "cab"
 function totalFor(itemId){ var t = 0; rowsToday().forEach(function(r){ if (r.item_id === itemId) t += Number(r.qty) || 0; }); return t; }
 function keyOf(r){ if (!r.k) r.k = r.id ? "r" + r.id : "n" + (++S.n); return r.k; }
 function toast(t){ var m = el("sup382m"); if (m) m.textContent = t || ""; }
@@ -2421,10 +2452,11 @@ function send(r){
   var k = keyOf(r);
   S.chain[k] = (S.chain[k] || Promise.resolve()).then(function(){
     var b = { qty: Number(r.qty) || 0, build_id: r.build_id || null, line_id: r.line_id || null, src: r.src || S.view.mode, shop: !r.build_id && Boolean(r.shop) };   // Block 391: shop = picked on purpose   // Block 388: a row from the step card says step
-    if (r.id) b.row_id = r.id; else if (r.item_id) b.item_id = r.item_id; else { b.write_in = r.write_in; b.unit = r.unit; }
+    if (r.sk) { b.split = r.split; b.rows = r.ids || {}; b.build_id = null; b.shop = false; if (r.item_id) b.item_id = r.item_id; else { b.write_in = r.write_in; b.unit = r.unit; } }   // Block 398: the total, split by the server
+    else if (r.id) b.row_id = r.id; else if (r.item_id) b.item_id = r.item_id; else { b.write_in = r.write_in; b.unit = r.unit; }
     return fetch("/api/supplies/set", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", keepalive: true, body: JSON.stringify(b) })   // keepalive: a tap still lands if the page is leaving
       .then(function(x){ return x.json(); })
-      .then(function(o){ if (o && o.ok && o.row) { r.id = o.row.id; toast(""); paintBtn(); } else toast((o && o.error) || "Didn't save — tap again"); })
+      .then(function(o){ if (o && o.ok && o.rows && r.sk) { r.ids = o.rows; r.saved = true; toast(""); paintBtn(); } else if (o && o.ok && o.row) { r.id = o.row.id; toast(""); paintBtn(); } else toast((o && o.error) || "Didn't save — tap again"); })
       .catch(function(){ toast("Wi-Fi hiccup — tap again (nothing lost on screen)"); });
   });
   return S.chain[k];
@@ -2438,7 +2470,7 @@ S.flush = function(){
 function setQty(itemId, bId, q, r){
   q = Math.max(0, Math.min(9999, Math.round((Number(q) || 0) * 100) / 100));
   if (!r) r = rowFor(itemId, bId);
-  if (!r) { var it = itemsById()[itemId]; r = { id: null, item_id: itemId, unit: it ? it.unit : "each", qty: 0, build_id: bId || null, line_id: S.cab && S.cab.line_id || null, cab: bId ? cabTxt(S.cab) : "", shop: !bId && Boolean(S.cab && S.cab.shop) }; S.st.today.push(r); }
+  if (!r) r = mkRow(itemId, bId);   // Block 398: a split cab makes a split line
   r.qty = q; later(r); render(); paintBtn();
 }
 S.load = function(force, keepCab){
@@ -2446,7 +2478,8 @@ S.load = function(force, keepCab){
   if (S.loading) return S.loading;
   S.loading = fetch("/api/supplies/me", { credentials: "same-origin", cache: "no-store" }).then(function(r){ return r.json(); }).then(function(j){
     S.loading = null; if (!j || !j.ok) throw new Error((j && j.error) || "Couldn't load the supplies list");
-    if (S.st && S.st.today) { var keep = S.st.today.filter(function(r){ return !r.id; }); j.today = (j.today || []).concat(keep); }
+    j.today = grp398(j.today);   // Block 398: one row on screen per split entry
+    if (S.st && S.st.today) { var keep = S.st.today.filter(function(r){ return !r.id && !r.saved; }); j.today = (j.today || []).concat(keep); }
     S.st = j; S.at = Date.now(); if (!keepCab && (S.cab === undefined || force)) S.cab = j.cab || null; paintBtn(); return j;   // Block 388: keepCab = the step card's "Something else…" keeps that step's cab
   }, function(e){ S.loading = null; throw e; });
   return S.loading;
@@ -2498,7 +2531,7 @@ function render(){
     body += '<div class="tabs">' + [["mine", "★ Mine"]].concat(GRP).map(function(t){ return '<button class="tab' + (v.tab === t[0] ? " a" : "") + '" data-a="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join("") + '</div>';
     if (v.tab === "mine") {
       var mine = [], seen = {};
-      rowsToday().forEach(function(r){ if (r.item_id && ids[r.item_id] && !seen[r.item_id] && (r.build_id || null) === bId) { seen[r.item_id] = 1; mine.push(ids[r.item_id]); } });
+      rowsToday().forEach(function(r){ if (r.item_id && ids[r.item_id] && !seen[r.item_id] && rowCab(r) === bId) { seen[r.item_id] = 1; mine.push(ids[r.item_id]); } });
       (S.st.usual || []).forEach(function(i){ if (ids[i] && !seen[i]) { seen[i] = 1; mine.push(ids[i]); } });
       body += mine.length ? mine.map(function(it){ return itemRow(it, bId); }).join("") : '<div class="mut" style="padding:10px 4px">Your most-used items show up here as you log. Pick a tab above or search.</div>';
       var wis = rowsToday().filter(function(r){ return !r.item_id && Number(r.qty) > 0; });
@@ -2538,7 +2571,14 @@ function onClick(e){
     S.view.pick = false; S.view.all = false; var pn = S.view.pend; S.view.pend = null;
     if (pn === "wi") { S.view.wi = true; render(); var wb2 = el("sup382wrb"); if (wb2) wb2.style.display = "block"; var wt2 = el("sup382wt"); if (wt2) wt2.focus(); return; }
     if (pn) S.view.pk = pn; render(); return; }
-  if (a === "pickback") { S.view.pick = false; S.view.all = false; S.view.pend = null; render(); return; }
+  if (a === "multion") { S.view.multi = true; S.view.ticks = []; render(); return; }   // Block 398
+  if (a === "multioff") { S.view.multi = false; S.view.ticks = []; render(); return; }
+  if (a === "tickcab") { var tk = S.view.ticks = S.view.ticks || [], ti = tk.indexOf(b.dataset.c); if (ti > -1) tk.splice(ti, 1); else if (tk.length < 4) tk.push(b.dataset.c); else toast("4 cabs at most"); render(); return; }
+  if (a === "usesplit") { var ts = (S.view.ticks || []).slice().sort(); if (ts.length < 2 || ts.length > 4) return; var lb = {};
+    ((S.st && S.st.choices) || []).concat(S.cabs || []).forEach(function(c){ if (!lb[c.id]) lb[c.id] = c.short || c.label; });
+    S.cab = { id: "split:" + ts.join(","), split: ts, label: "÷" + ts.length + " · " + ts.map(function(x){ return lb[x] || "cab"; }).join(" + "), line_id: S.cab && S.cab.line_id || null, sure: true };
+    afterPick(); return; }
+  if (a === "pickback") { S.view.multi = false; S.view.pick = false; S.view.all = false; S.view.pend = null; render(); return; }
   if (a === "wi-open" && !S.view.wi && needPick()) { S.view.pend = "wi"; S.view.pick = true; render(); return; }   // Fable audit: a write-in is asked the cab too (it used to land on no order)
   if (a === "wi-open") { S.view.wi = !S.view.wi; var wb = el("sup382wrb"); if (wb) wb.style.display = S.view.wi ? "block" : "none"; if (S.view.wi) { var wt = el("sup382wt"); if (wt) wt.focus(); } return; }
   if (a === "wi-add") {
@@ -2547,6 +2587,7 @@ function onClick(e){
     if (needPick()) { toast("First tap which cab it was for"); S.view.pend = "wi"; S.view.pick = true; render(); return; }
     if (!(wq > 0)) { toast("How many? (more than 0)"); return; }
     r = { id: null, item_id: null, write_in: txt.slice(0, 80), unit: wu, qty: Math.round(wq * 100) / 100, build_id: cabId(), line_id: S.cab && S.cab.line_id || null, cab: cabTxt(S.cab), shop: !cabId() && Boolean(S.cab && S.cab.shop) };
+    if (isSplit(r.build_id)) { r.sk = r.build_id.slice(6); r.split = r.sk.split(","); r.ids = {}; r.build_id = null; r.k = "g|wi:" + r.write_in + "|" + r.sk + "|" + (++S.n); }   // Block 398
     S.st.today.push(r); send(r); S.view.wi = false; S.view.q = ""; if (S.view.mode === "day") S.view.tab = "mine"; render(); paintBtn(); return;
   }
   if (onAfter388(a, b)) return;   // Block 388: the follow-up's own buttons
@@ -2582,7 +2623,7 @@ function nums388(it, total){
 // add n to today's amount for this item on this cab (taps add up; "Remove" sets 0) — saved right away
 function add388(itemId, bId, n, src, zero){
   var r = rowFor(itemId, bId), cur = r ? Number(r.qty) || 0 : 0, it = itemsById()[itemId];
-  if (!r) { r = { id: null, item_id: itemId, unit: it ? it.unit : "each", qty: 0, build_id: bId || null, line_id: S.cab && S.cab.line_id || null, cab: bId ? cabTxt(S.cab) : "", shop: !bId && Boolean(S.cab && S.cab.shop) }; S.st.today.push(r); }
+  if (!r) r = mkRow(itemId, bId);   // Block 398
   r.src = src; r.qty = zero ? 0 : Math.min(9999, Math.round((cur + (Number(n) || 0)) * 100) / 100);
   send(r); paintBtn(); return r;
 }
@@ -3388,7 +3429,7 @@ const homePage = (emp, state, usualLines, otherLines, reasons, ah = { now: false
       ${reasons.some((r) => r.label === "Lunch") ? `<button class="name" data-reason="Lunch">Lunch</button>` : ""}
       <button class="name" data-reason="End of day">End of day</button>
       ${reasons.filter((r) => r.label !== "Lunch" && r.label !== "End of day").length ? `<button class="name" style="opacity:.8" onclick="var m168=document.getElementById('more168');m168.style.display=m168.style.display==='none'?'':'none'">Other reason&hellip;</button>` : ""}
-    </div>
+    </div>${state.lunch398 ? LUNCH_UI398(false) : ""}
     <!-- Block 169: display:none inline, NOT the hidden attribute — the .grid
          class sets display:grid, which out-ranks [hidden]'s display:none, so
          the fold never actually folded (Daniel caught it). Toggling the
@@ -4785,6 +4826,7 @@ ${whCss288}</head>
          <p style="color:#ffd60a;margin:8px 0 2px;font-size:.9rem">AFTER HOURS — clocking out asks for a one-line wrap-up (+ photos if you like).</p>` : ""}
          ${reasons.length ? reasons.map((x) => `<button class="b" style="margin:8px 6px 0 0" onclick="clockOut('${x.label.replace(/'/g, "\\'")}',this)">${x.label}</button>`).join("") : `<button class="b" style="margin:8px 6px 0 0" onclick="clockOut('End of day',this)">Clock out</button>`}
          <div id="oth97" style="display:none;margin-top:10px"><input id="othn97" maxlength="120" placeholder="quick note — why / what kind" style="width:55%;background:#111;color:#fff;border:1px solid var(--line);border-radius:8px;padding:8px"> <button class="b grn" onclick="clockOut(window.__oth97,this,val('othn97'))">Clock out</button></div>`
+      + (ah.lunch398 ? LUNCH_UI398(true) : "")
       : `<button class="b grn" style="padding:14px 28px;font-size:1rem" onclick="clockIn(this)">Clock in — Warehouse</button> <button class="b" style="padding:14px 20px;font-size:1rem" onclick="clockIn(this, 10)">Clock in — Shop time</button>
          <span style="opacity:.5;font-size:.85rem;margin-left:10px">${ah.now ? `<span style="color:#ffd60a;font-weight:700">After hours</span> — one quick tap, then a normal shift.` : hint239}</span>   <!-- Block 239: the hint reads the person's own last punch — never frozen copy -->
          ${ah.now ? `<div id="ahpW" style="display:none;border:1px solid #7a5900;border-radius:12px;padding:12px;margin-top:12px">
@@ -5190,6 +5232,26 @@ const otStrip374 = (rows) => `<div id="ot374" style="max-width:560px;margin:0 au
 </script>`;
 // Block 373: the department clock card's data — the home route and the punch answers share it. `known` = the punch row just
 // written (skips the last-punch read). Reads ride the same waves as before (Block 212 / 299).
+// ===== Block 398 (Daniel 12/2 14:43, built 12/3 — Plan 111): "I forgot to clock out for lunch". Isaac came back at 1:31 to a screen
+// still saying ON THE CLOCK (no lunch punch ever landed) — a dead end. Someone on the clock since before 11:00, after 11:30, sees a
+// small link on their clock card: pick the time they left → their lunch clock-out lands at that time and they're back on the same
+// work now. It's marked as added by them, so it waits on Kailey's Payroll oddities until she checks it.
+const lunchAsk398 = (clockInIso) => { if (!clockInIso) return false; const now = Date.now(), at = Date.parse(clockInIso); if (!(at > 0) || phxDate(at) !== phxDate(now) || isAfterHours(now)) return false;
+  const hm = (ms) => { const p = new Date(ms - PHX_OFFSET_MS); return p.getUTCHours() * 60 + p.getUTCMinutes(); }; return hm(at) < 11 * 60 && hm(now) >= 11 * 60 + 30; };
+const LUNCH_UI398 = (wide) => `<div style="margin-top:10px;text-align:center"><a href="#" id="ll398a" style="color:#8e8e93;font-size:.92rem" onclick="var d=document.getElementById('ll398');d.style.display=d.style.display==='none'?'':'none';return false">&#127860; Back from lunch but never clocked out?</a></div>
+<div id="ll398" style="display:none;margin:8px auto 0;max-width:${wide ? 560 : 440}px;border:1px solid #7a5900;border-radius:12px;padding:12px;text-align:left;background:#1c1c1e;color:#fff">
+  <div style="font-weight:700;margin-bottom:6px">What time did you leave for lunch?</div>
+  <input id="ll398t" type="time" value="11:00" style="font-size:18px;padding:8px 10px;border-radius:8px;background:#111;color:#fff;border:1px solid #3a3a3c">
+  <div style="font-weight:700;margin:10px 0 6px">What time were you back at work? <span style="font-weight:400;opacity:.6">(leave empty = just now)</span></div>
+  <input id="ll398k" type="time" value="" style="font-size:18px;padding:8px 10px;border-radius:8px;background:#111;color:#fff;border:1px solid #3a3a3c"><br><button id="ll398b" onclick="lunchLate398(this)" style="font-size:1rem;font-weight:800;padding:10px 16px;border-radius:10px;border:none;background:#ffd60a;color:#000;margin-top:6px">Add my lunch</button>
+  <div id="ll398m" style="color:#ffd60a;font-size:.9rem;margin-top:6px;min-height:1em"></div>
+  <div style="opacity:.6;font-size:.82rem;margin-top:4px">Your lunch goes on your timecard at those times and you&rsquo;re back on the clock on the same work. Kailey sees it and checks it.</div>
+</div>
+<script>async function lunchLate398(b){ var m = document.getElementById("ll398m"); b.disabled = true; m.textContent = "";
+  try { var r = await fetch("/api/clock/lunch-late", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ left: document.getElementById("ll398t").value, back: document.getElementById("ll398k").value }) });
+    var o = await r.json(); if (o && o.ok) { m.style.color = "#30d158"; m.textContent = "✓ Lunch added (" + o.left + " → " + o.back + ")"; setTimeout(function(){ location.reload(); }, 1200); return; }
+    m.textContent = (o && o.error) || "Didn't save — try again"; } catch (e) { m.textContent = "Wi-Fi hiccup — try again"; }
+  b.disabled = false; }</script>`;
 const DEPT_LINE373 = { "Body Shop": 13, "Build": 12, "Accounting": 16 };
 const clkData373 = async (empId, emp, known = null) => {
   const DEPT_LINE92 = DEPT_LINE373;
@@ -5221,6 +5283,7 @@ const clkData373 = async (empId, emp, known = null) => {
   const note354 = (wl354[0] && wl354[0].note) || "";
   return { show: true, clockedIn: in92, reasons: rs92.map((r) => r.label), lineId: DEPT_LINE92[emp.department], stay: stay92, help: help92,
     body353: body354, cur353: cur354, note353: note354, since353: in92 && lastC92.claimed_at ? phxClock12354(lastC92.claimed_at) : "",
+    lunch398: in92 && !flex389(emp) && lunchAsk398(lastC92.claimed_at),   // Block 398: no new read — the open clock-in is already here
     ah: { now: ahNow92 && !stay92.openStay, reasons: ahRe92.map((r) => r.label), open: Boolean(openAh92) && stay92.openStarted,
       lastReason: (lastAh92Rows214[0] && ahRe92.some((r) => r.label === lastAh92Rows214[0].reason)) ? lastAh92Rows214[0].reason : "" } };
 };
@@ -5249,7 +5312,7 @@ const clkCard373 = (emp, clk) => `<div id="clkcard292"><style>.wbtn{border:none;
          <input type="file" id="ahphV107" accept="image/*" multiple style="margin-top:4px;color:#8e8e93">
          <div id="ahmsgV107" style="color:#ffd60a;font-size:.85rem;margin-top:6px;min-height:1em"></div>
          <button class="wbtn" style="background:#1d5a2d;margin-top:8px" onclick="wrapGoV107(this)">Submit wrap-up &amp; clock out</button>
-       </div>` : ""}<button class="wbtn" style="background:#5c4a10" onclick="wclk('/api/clock/out',{reason:'Lunch'},this)">OUT FOR LUNCH</button> <button class="wbtn" style="background:#5a1d1d" onclick="wclk('/api/clock/out',{reason:'End of day'},this)">END OF DAY</button><div style="margin-top:8px">${(clk.reasons || []).filter((r) => r !== "Lunch" && r !== "End of day").map((r) => `<button class="wbtn" style="background:#2c2c2e;font-size:.82rem;padding:8px 14px" onclick="wclk('/api/clock/out',{reason:'${r.replace(/'/g, "\\'")}'},this)">${r}</button>`).join(" ")}</div><div id="woth97" style="display:none;margin-top:8px"><input id="wothn97" maxlength="120" placeholder="quick note — why / what kind" style="background:#111;color:#fff;border:1px solid #3a3a3c;border-radius:8px;padding:8px;width:220px;font-size:16px"> <button class="wbtn" style="background:#1d5a2d" onclick="wclk('/api/clock/out',{reason:window.__othW97,note:document.getElementById('wothn97').value},this)">Clock out</button></div>`
+       </div>` : ""}<button class="wbtn" style="background:#5c4a10" onclick="wclk('/api/clock/out',{reason:'Lunch'},this)">OUT FOR LUNCH</button> <button class="wbtn" style="background:#5a1d1d" onclick="wclk('/api/clock/out',{reason:'End of day'},this)">END OF DAY</button>${clk.lunch398 ? LUNCH_UI398(true) : ""}<div style="margin-top:8px">${(clk.reasons || []).filter((r) => r !== "Lunch" && r !== "End of day").map((r) => `<button class="wbtn" style="background:#2c2c2e;font-size:.82rem;padding:8px 14px" onclick="wclk('/api/clock/out',{reason:'${r.replace(/'/g, "\\'")}'},this)">${r}</button>`).join(" ")}</div><div id="woth97" style="display:none;margin-top:8px"><input id="wothn97" maxlength="120" placeholder="quick note — why / what kind" style="background:#111;color:#fff;border:1px solid #3a3a3c;border-radius:8px;padding:8px;width:220px;font-size:16px"> <button class="wbtn" style="background:#1d5a2d" onclick="wclk('/api/clock/out',{reason:window.__othW97,note:document.getElementById('wothn97').value},this)">Clock out</button></div>`
     : `<button class="wbtn" style="background:#1d5a2d;font-size:1.2rem;padding:16px 34px" onclick="wClockIn106(this)">CLOCK IN</button>${clk.ah && clk.ah.now ? `<div style="color:#ffd60a;font-weight:700;margin-top:6px">After hours — one quick tap, then a normal shift.</div>
       <div id="ahpW" style="display:none;border:1px solid #7a5900;border-radius:12px;padding:12px;margin:10px auto 0;text-align:left;max-width:560px">
         <p style="color:#ffd60a;font-weight:700;margin:0 0 6px">AFTER HOURS — one quick tap${clk.ah.lastReason ? " (your last answer is pre-picked)" : ""}:</p>
@@ -5516,6 +5579,12 @@ async function supChoiceData391(empId) {
   ]);
   return { ins, bo, live };
 }
+// ===== Block 398 (Daniel 12/2 14:43, built 12/3 — Plan 111): Body supplies SPLIT ACROSS CABS. Isaac works several cabs at once
+// and can't say which cab a sheet of sandpaper went to; Body supplies are tracked (not billed), so an even share is right. One
+// entry over 2–4 cabs = one row per cab sharing split_key (the sorted cab ids, comma-joined); shares are exact to the cent and
+// add up to what he typed (1 sheet over 3 = 0.34 + 0.33 + 0.33). Body Shop only — Build bills one job exactly, Production is one cab.
+const SUP_SPLIT_MAX398 = 4;
+function supShares398(q, n) { const c = Math.round(Number(q) * 100), base = Math.floor(c / n), rem = c - base * n; return Array.from({ length: n }, (_, i) => (base + (i < rem ? 1 : 0)) / 100); }
 function supChoices391(dept, todayRows, cd) {
   const byId = {}; for (const b of cd.live || []) byId[b.id] = b;
   const out = [], seen = new Set(), act = (b) => ["active", "rework", "fix_job"].includes(b.state);
@@ -5662,11 +5731,11 @@ async function supReportData382(period, f) {
   // Body Shop + Build lines of the 180 days before the period (a few hundred rows a year).
   const back392 = new Date(Date.parse(period.from + "T00:00:00Z") - SUP_BACK_DAYS392 * 86400000).toISOString().slice(0, 10);
   const [rows, items, emps, rec388, olderRaw] = await Promise.all([
-    dbAll252(`supply_use?select=id,employee_id,day,kind,item_id,write_in,unit,qty,department,build_id,source,fix_reason,shop_use,created_at,updated_at&day=gte.${period.from}&day=lte.${period.to}&order=day.asc,created_at.asc`),
+    dbAll252(`supply_use?select=id,employee_id,day,kind,item_id,write_in,unit,qty,department,build_id,source,fix_reason,shop_use,created_at,updated_at,split_key&day=gte.${period.from}&day=lte.${period.to}&order=day.asc,created_at.asc`),
     db(`supply_item?select=id,pnum,name,grp,sub,unit,sort,retired&order=sort.asc`),
     db(`employee?select=id,first_name,last_name,department,active`),
     dbAll252(`supply_use?select=employee_id,day,kind,qty,department&day=gte.${phxDate(Date.now() - 45 * 86400000)}&order=day.desc`).catch(() => []),   // Block 388: the streaks (last 45 days, any period)
-    dbAll252(`supply_use?select=id,employee_id,day,kind,item_id,write_in,unit,qty,department,build_id,source,fix_reason,shop_use,created_at,updated_at&kind=eq.use&department=in.(%22Body%20Shop%22,Build)&day=gte.${back392}&day=lt.${period.from}&order=day.asc,created_at.asc`).catch(() => []),
+    dbAll252(`supply_use?select=id,employee_id,day,kind,item_id,write_in,unit,qty,department,build_id,source,fix_reason,shop_use,created_at,updated_at,split_key&kind=eq.use&department=in.(%22Body%20Shop%22,Build)&day=gte.${back392}&day=lt.${period.from}&order=day.asc,created_at.asc`).catch(() => []),
   ]);
   const byItem = {}; for (const i of items) byItem[i.id] = i;
   const olderUse = (olderRaw || []).filter((r) => Number(r.qty) > 0 && !r.shop_use);
@@ -5745,8 +5814,8 @@ function supReportPage382(d, p, f, isAdmin) {
   const e = supEsc382, qs = (extra) => { const u = new URLSearchParams(p.qs); if (f.dept) u.set("dept", f.dept); if (f.item) u.set("item", f.item); if (f.emp) u.set("emp", f.emp); if (f.order) u.set("order", f.order); u.set("view", f.view); for (const [k, v] of Object.entries(extra || {})) { if (v == null || v === "") u.delete(k); else u.set(k, v); } return u.toString(); };
   const sum = (rs) => rs.reduce((a, r) => a + (Number(r.qty) || 0), 0);
   const groupBy = (rs, kf) => { const m = new Map(); for (const r of rs) { const k = kf(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
-  const itemLines = (rs) => [...groupBy(rs, d.keyOf).values()].map((g) => ({ L: d.labelOf(g[0]), q: sum(g), n: g.length })).sort((a, b) => a.L.sort - b.L.sort || a.L.name.localeCompare(b.L.name));
-  const itemTable = (rs) => `<table><tr><th style="width:70px">P#</th><th>Item</th><th style="width:70px">Unit</th><th class="num" style="width:90px">Qty</th><th class="num" style="width:70px">Lines</th></tr>${itemLines(rs).map((x) => `<tr><td>${e(x.L.pnum)}</td><td>${x.L.wi ? "&#9998; " : ""}${e(x.L.name)}${x.L.wi ? ' <span class="muted">(write-in)</span>' : ""}</td><td>${e(x.L.unit)}</td><td class="num"><b>${supQ382(x.q)}</b></td><td class="num muted">${x.n}</td></tr>`).join("")}</table>`;
+  const itemLines = (rs) => [...groupBy(rs, d.keyOf).values()].map((g) => ({ L: d.labelOf(g[0]), q: sum(g), n: g.length, sp: g.some((r) => r.split_key) }))   // Block 398: sp = some lines were split across cabs.sort((a, b) => a.L.sort - b.L.sort || a.L.name.localeCompare(b.L.name));
+  const itemTable = (rs) => `<table><tr><th style="width:70px">P#</th><th>Item</th><th style="width:70px">Unit</th><th class="num" style="width:90px">Qty</th><th class="num" style="width:70px">Lines</th></tr>${itemLines(rs).map((x) => `<tr><td>${e(x.L.pnum)}</td><td>${x.L.wi ? "&#9998; " : ""}${e(x.L.name)}${x.L.wi ? ' <span class="muted">(write-in)</span>' : ""}${x.sp ? ' <span class="muted">(shared with other cabs)</span>' : ""}</td><td>${e(x.L.unit)}</td><td class="num"><b>${supQ382(x.q)}</b></td><td class="num muted">${x.n}</td></tr>`).join("")}</table>`;
   const cabName = (id) => id ? (d.byB[id] ? supCabLabel382(d.byB[id]) : "cab") : "Shop / no cab";
   // ===== Block 392 (Daniel 12/1 09:56 + rulings ~10:10, Plan 106): Kailey bills supplies BY ORDER (Body Shop + Build work;
   // Production is tracked only), sees them BY PERSON, moves a line to the right order in two taps, and ticks "Billed through".
@@ -5801,7 +5870,7 @@ function supReportPage382(d, p, f, isAdmin) {
     body = cabs.map(([id, rs]) => `<div class="lane"><h3>${e(cabName(id))} <span class="muted" style="font-weight:400;font-size:.85rem">· ${e([...new Set(rs.map((r) => r.department || "?"))].join(", "))}</span></h3>${itemTable(rs)}</div>`).join("");
   } else if (f.view === "detail") {
     body = looseLane392 + `<div class="lane" style="overflow-x:auto"><h3>Every line</h3><table><tr><th>Date</th><th>Who</th><th>Department</th><th>Cab</th><th>P#</th><th>Item</th><th>Unit</th><th class="num">Qty</th><th></th><th></th></tr>
-      ${d.rows.map((r) => { const L = d.labelOf(r); return `<tr><td>${e(r.day)}</td><td>${e(who(r.employee_id))}</td><td>${e(r.department || "")}</td><td>${e(cabName(r.build_id))}</td><td>${e(L.pnum)}</td><td>${L.wi ? "&#9998; " : ""}${e(L.name)}${r.fix_reason ? ` <span class="muted" title="${e(r.fix_reason)}">(fixed)</span>` : ""}</td><td>${e(L.unit)}</td><td class="num"><b>${supQ382(r.qty)}</b></td>
+      ${d.rows.map((r) => { const L = d.labelOf(r); return `<tr><td>${e(r.day)}</td><td>${e(who(r.employee_id))}</td><td>${e(r.department || "")}</td><td>${e(cabName(r.build_id))}</td><td>${e(L.pnum)}</td><td>${L.wi ? "&#9998; " : ""}${e(L.name)}${r.fix_reason ? ` <span class="muted" title="${e(r.fix_reason)}">(fixed)</span>` : ""}${r.split_key ? ` <span class="muted">(split ÷${String(r.split_key).split(",").length})</span>` : ""}</td><td>${e(L.unit)}</td><td class="num"><b>${supQ382(r.qty)}</b></td>
         <td style="white-space:nowrap"><button class="fx382" onclick="supFix382('${r.id}','${supQ382(r.qty)}',this)">Fix</button>${st392(r) === "billed" ? "" : mvB392(r.id, st392(r) === "loose" ? d.suggest[r.id] : null)}</td><td>${chip392(st392(r))}</td></tr>`; }).join("")}</table>
       <div id="fxm382" style="color:#ffd60a;min-height:1em"></div></div>`;
   } else {
@@ -7815,9 +7884,9 @@ const managerPage = (rows, reworkReasons = [], isAdmin = false, onClock = [], lo
   <div class="lane" id="oddities215" style="border-color:#7a5900"><h3>&#9888; Payroll oddities — worth a look</h3>
     ${odd215.map((o) => `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">
       <b>${o.name}</b> <span style="opacity:.7">${o.ds}</span> <span style="color:#ffd60a">${o.bits}</span>
-      <a href="/manager?tc_emp=${o.emp}&tc_date=${o.ds}#timecard191" style="margin-left:auto;background:#1c1c1e;border:1px solid #7a5900;border-radius:10px;color:#ffd60a;padding:7px 14px;text-decoration:none;font-weight:700">Open their timecard</a>
+      ${o.late398 ? `<button onclick="lunchOk398(this,'${o.emp}','${o.ds}')" style="margin-left:auto;background:#1d3a24;border:1px solid #30d158;border-radius:10px;color:#30d158;padding:7px 14px;font-weight:700;font-size:inherit">&#10003; Lunch time is right</button>` : ""}<a href="/manager?tc_emp=${o.emp}&tc_date=${o.ds}#timecard191" style="${o.late398 ? "" : "margin-left:auto;"}background:#1c1c1e;border:1px solid #7a5900;border-radius:10px;color:#ffd60a;padding:7px 14px;text-decoration:none;font-weight:700">Open their timecard</a>
     </div>`).join("")}
-    <div style="opacity:.5;font-size:.85rem;margin-top:8px">Checked daily over the last 14 days: extra INs/OUTs (usually double-taps), days with no clock-out, and days the system auto-closed. Fix them here before the pay run.</div>
+    <div style="opacity:.5;font-size:.85rem;margin-top:8px">Checked daily over the last 14 days: extra INs/OUTs (usually double-taps), days with no clock-out, days the system auto-closed, and lunches people added late. Fix them here before the pay run.</div>${odd215.some((o) => o.late398) ? `<script>async function lunchOk398(b, emp, ds){ b.disabled = true; try { var r = await fetch("/api/payroll/lunch-ok", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ emp: emp, ds: ds }) }); var o = await r.json(); if (o && o.ok) { location.reload(); return; } alert((o && o.error) || "Didn't save"); } catch (e) { alert("Wi-Fi hiccup — try again"); } b.disabled = false; }</script>` : ""}
   </div>` : "" /* Block 394 (Daniel 12/2 11:16): needs her now → always open, at the top; nothing to fix → not shown at all. No HTML comment / newline here: every other console stays byte-identical */}${acct189 ? FOLD_CSS_295 + A360_JS + K394_JS + `<div class="x295">The cards below are folded &mdash; tap <b>+ Show</b> to open one. This device remembers which you leave open.</div>` : ""}${o360.fold ? FOLD_CSS_295 + A360_JS /* Block 360: the admin's folds — on the same line so every other manager's page stays byte-identical */ : ""}${!isAdmin && !insp188 && !acct189 ? FOLD_CSS_295 + `<div class="x295">Your lines, the cab on each, and anything waiting on you. The other lists are folded below &mdash; tap <b>+ Show</b> to open one; the tablet remembers.</div>` : ""}
   ${isAdmin ? ahLane300(afterHours, isAdmin, insp188, acct189) : ""}   <!-- Block 300: a pay decision waits at the top, not the 4th lane -->
   ${isAdmin && !insp188 && !acct189 ? af360(o360.fold, "oc", "On the clock", "Who's punched in right now — the Clock out button is for the tap somebody forgot", onClock.length, ocLane293(onClock)) : ""}   <!-- Block 293: Accounting gets this lane at the BOTTOM · Block 295: the Production manager gets it FOLDED at the bottom (prodLanes295) -->
@@ -16511,7 +16580,8 @@ const handleRequest355 = async (req, res) => {
         return send(200, "text/html; charset=utf-8",
           warehousePage(emp, clockedInW106, reasonsW, linesW, rowsW, histW97,
             { now: ahNowW && !stayW334.openStay, reasons: ahReasW.map((r) => r.label), open: Boolean(openAhW) && stayW334.openStarted, stay: stayW334,
-              lastReason: (lastAhWRows214[0] && ahReasW.some((r) => r.label === lastAhWRows214[0].reason)) ? lastAhWRows214[0].reason : "" }, hint239, shortOwedW254, prep301, clockedInW106 && lastFull301 ? Number(lastFull301.line_id) : null, wh327, tabs337));   // Block 326: the line you're on (Warehouse ↔ Shop time switch) — Block 327 fix: lastW never carried line_id, so the switch button never rendered on v304; lastFull301 does
+              lastReason: (lastAhWRows214[0] && ahReasW.some((r) => r.label === lastAhWRows214[0].reason)) ? lastAhWRows214[0].reason : "",
+              lunch398: Boolean(clockedInW106 && lastW && !flex389(emp) && lunchAsk398(lastW.claimed_at)) /* Fable (398): the warehouse page is their clock */ }, hint239, shortOwedW254, prep301, clockedInW106 && lastFull301 ? Number(lastFull301.line_id) : null, wh327, tabs337));   // Block 326: the line you're on (Warehouse ↔ Shop time switch) — Block 327 fix: lastW never carried line_id, so the switch button never rendered on v304; lastFull301 does
       }
       if (emp.department !== "Production") {
         // Block 92 (owner-rep): Body Shop + Build punch here — dept-time lines
@@ -16743,7 +16813,7 @@ const handleRequest355 = async (req, res) => {
       } catch (e321) { console.error("fix box:", e321.message); back321 = []; }
       const stay334h = await stayFor334(empId, await shopHours(), null, flex389(emp));   // Block 334: Staying late / recovery card
       req.__kl385 = await kl385P; return send(200, "text/html; charset=utf-8", await with369(   // Block 369: + the production manager's options strip
-        homePage(emp, { clockedIn, lineName, lineId: last ? last.line_id : 0 }, usual, other, reasons,
+        homePage(emp, { clockedIn, lineName, lineId: last ? last.line_id : 0, lunch398: clockedIn && last && !flex389(emp) && lunchAsk398(last.claimed_at) }, usual, other, reasons,   // Block 398
           { now: ahNow && !stay334h.openStay, reasons: ahReasonRows.map((r) => r.label), open: Boolean(openAh) && stay334h.openStarted,
             lastReason: (lastAhRows214[0] && ahReasonRows.some((r) => r.label === lastAhRows214[0].reason)) ? lastAhRows214[0].reason : "" },
           { on: toOn, reasons: toReasons, mine: toMine }, lineStat98, { open: openFixes126, back321 }, stay334h, help338)));
@@ -16897,7 +16967,7 @@ const handleRequest355 = async (req, res) => {
       // gate, the person's department) + the cached shop hours land in ONE round trip.
       // Query strings byte-identical; checks run in the same order as before.
       const [alreadyRows299, lnGateRows299, hrsIn, meDepRows299] = await Promise.all([
-        db(`clock_event?select=kind,line_id&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
+        db(`clock_event?select=kind,line_id,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),   // Block 398: + claimed_at (the forgot-lunch hint)
         db(`line?select=manually_closed,down_today&id=eq.${line_id}`),
         shopHours(),
         db(`employee?select=department,flex_hours&id=eq.${empId}`),   // Block 195: warehouse clocks in from 6 · Block 389: + the flexible-hours switch
@@ -16905,7 +16975,7 @@ const handleRequest355 = async (req, res) => {
       const [already] = alreadyRows299;
       if (already && already.kind === "clock_in") {
         const [l] = await db(`line?select=name&id=eq.${already.line_id}`);
-        return json(400, { ok: false, error: `You're already on the clock${l ? " — " + l.name : ""}. Clock out first, then switch.` });
+        return json(400, { ok: false, error: `You're already on the clock${l ? " — " + l.name : ""}. Clock out first, then switch.${lunchAsk398(already.claimed_at) ? " Back from lunch and never clocked out? On your Home screen tap “Back from lunch but never clocked out?”" : ""}` });   // Block 398
       }
       // Q112: an after-hours clock-in must carry its governance — who
       // approved it, the reason, and the one-line plan. The screen collects
@@ -17099,6 +17169,55 @@ const handleRequest355 = async (req, res) => {
       return json(200, { ok: true, from: new Date(stR.closeMs).toISOString() });
     }
     // CLOCK OUT — reason label maps to the event kind (Q77 list drives the UI).
+    // ===== Block 398: "I forgot to clock out for lunch" — the lunch clock-out lands at the time they say they left, they're back
+    // on the clock NOW on the same work. Today only, open shop hours, one lunch a day, 5 min – 4 h ago; marked added by them
+    // (added_by = themselves) so it shows on Kailey's Payroll oddities until she checks it. Anything else → ask Kailey.
+    if (url.pathname === "/api/clock/lunch-late" && req.method === "POST") {
+      const empId = await liveSession(req);
+      if (!empId) return json(401, { ok: false, error: "Signed out — sign in again" });
+      const gate = wifiGate(req); if (gate) return json(403, { ok: false, error: gate });
+      const pL = await body(req); const mL = /^(\d{1,2}):(\d{2})$/.exec(String(pL.left || ""));
+      if (!mL || Number(mL[1]) > 23 || Number(mL[2]) > 59) return json(400, { ok: false, error: "Pick the time you left for lunch" });
+      const nowL = Date.now(), dayL = phxDate(nowL), leftMs = phxDayStart(dayL) + (Number(mL[1]) * 60 + Number(mL[2])) * 60000;
+      const [lastRowsL, lunchRowsL, meRowsL, ahRowsL] = await Promise.all([
+        db(`clock_event?select=id,kind,line_id,fix_build_id,body_task_id,wh_task_id,claimed_at&voided=is.false&employee_id=eq.${empId}&order=claimed_at.desc&limit=1`),
+        db(`clock_event?select=id,claimed_at&voided=is.false&employee_id=eq.${empId}&kind=eq.clock_out_lunch&claimed_at=gte.${new Date(phxDayStart(dayL)).toISOString()}&limit=1`),
+        db(`employee?select=first_name,flex_hours&id=eq.${empId}`),
+        db(`after_hours_session?select=id&employee_id=eq.${empId}&ended_at=is.null&limit=1`),
+      ]);
+      const [lastL] = lastRowsL, [meL] = meRowsL;
+      if (!lastL || lastL.kind !== "clock_in") return json(400, { ok: false, error: "You're not on the clock — just clock in" });
+      if (lunchRowsL.length) return json(400, { ok: false, error: `You already clocked out for lunch today at ${phx12_290(lunchRowsL[0].claimed_at)} — ask Kailey to fix the time` });
+      if (ahRowsL.length || (!flex389(meL) && isAfterHours(nowL))) return json(400, { ok: false, error: "That's in after-hours time — ask Kailey to add your lunch" });
+      const inMsL = Date.parse(lastL.claimed_at);
+      if (phxDate(inMsL) !== dayL) return json(400, { ok: false, error: "You've been on the clock since another day — ask Kailey to fix it" });
+      if (leftMs < inMsL + 5 * 60000) return json(400, { ok: false, error: `That's before you clocked in (${phx12_290(lastL.claimed_at)}) — check the time` });
+      if (leftMs > nowL - 5 * 60000) return json(400, { ok: false, error: "That's less than 5 minutes ago — if you're leaving now, tap Lunch" });
+      if (leftMs < nowL - 4 * 3600000) return json(400, { ok: false, error: "That's more than 4 hours ago — ask Kailey to fix it" });
+      // Fable audit: "back at" is optional (empty = now). Someone who came back at 12:00 and only noticed at 1:31 keeps that time.
+      const mB = /^(\d{1,2}):(\d{2})$/.exec(String(pL.back || "")); let backMs = nowL;
+      if (String(pL.back || "").trim()) { if (!mB || Number(mB[1]) > 23 || Number(mB[2]) > 59) return json(400, { ok: false, error: "Check the time you were back" });
+        backMs = phxDayStart(dayL) + (Number(mB[1]) * 60 + Number(mB[2])) * 60000;
+        if (backMs > nowL) return json(400, { ok: false, error: "The time you were back can't be later than now" });
+        if (backMs < leftMs + 5 * 60000) return json(400, { ok: false, error: "The time you were back has to be after the time you left" }); }
+      const leftIso = new Date(leftMs).toISOString(), backIso = new Date(backMs).toISOString(), nm = (meL && meL.first_name) || "them";
+      await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: empId, kind: "clock_out_lunch", reason: "Lunch", claimed_at: leftIso, added_by: empId, correction_note: `Forgot to clock out for lunch — added by ${nm} at ${phx12_290(new Date(nowL).toISOString())} (back ${phx12_290(backIso)})` }) });
+      await db("clock_event", { method: "POST", body: JSON.stringify({ employee_id: empId, kind: "clock_in", line_id: lastL.line_id, fix_build_id: lastL.fix_build_id || null, body_task_id: lastL.body_task_id || null, wh_task_id: lastL.wh_task_id || null, claimed_at: backIso, ...(backMs < nowL - 60000 ? { added_by: empId, correction_note: `Back from lunch — time given by ${nm}` } : {}) }) });
+      logEvent("clock.lunch_added_late", empId, { left: leftIso, back: backIso, line_id: lastL.line_id, since: lastL.claimed_at });
+      return json(200, { ok: true, left: phx12_290(leftIso), back: phx12_290(backIso) });
+    }
+    // Block 398: Kailey (or an admin) checked a lunch the person added late → it stops flagging (the time stays as it was)
+    if (url.pathname === "/api/payroll/lunch-ok" && req.method === "POST") {
+      const meK = await liveSession(req); if (!meK) return json(401, { ok: false, error: "Signed out — sign in again" });
+      const [meKr] = await db(`employee?select=id,role,department&id=eq.${meK}`);
+      if (!canCal377(meKr)) return json(403, { ok: false, error: "Accounting and admins only" });
+      const pK = await body(req);
+      if (!isUuid(pK.emp) || !/^\d{4}-\d{2}-\d{2}$/.test(String(pK.ds || ""))) return json(400, { ok: false, error: "Unknown day" });
+      const d0K = phxDayStart(pK.ds), nowK = new Date().toISOString();
+      await db(`clock_event?employee_id=eq.${pK.emp}&kind=eq.clock_out_lunch&added_by=eq.${pK.emp}&corrected_by=is.null&claimed_at=gte.${new Date(d0K).toISOString()}&claimed_at=lt.${new Date(d0K + 86400000).toISOString()}`, { method: "PATCH", body: JSON.stringify({ corrected_by: meK, corrected_at: nowK }) });
+      logEvent("payroll.lunch_checked", meK, { employee_id: pK.emp, day: pK.ds });
+      return json(200, { ok: true });
+    }
     if (url.pathname === "/api/clock/out" && req.method === "POST") {
       const empId = await liveSession(req);
       if (!empId) return json(401, { ok: false, error: "Signed out — sign in again" });
@@ -19202,22 +19321,23 @@ const handleRequest355 = async (req, res) => {
           if (isTestAcct215(eO) || ["salary", "na"].includes(eO.pay_type)) continue;
           const daysO = byEmpDay215[eO.id] || {};
           for (const dsO in daysO) {
-            let openP = null, extraIns = 0, extraOuts = 0, autoN = 0;
+            let openP = null, extraIns = 0, extraOuts = 0, autoN = 0, late398 = 0;
             for (const pO of daysO[dsO]) {
               if (pO.kind === "clock_in") { if (openP) extraIns++; openP = pO; }
               // Block 216 (Daniel: "we've adjusted their clock out times BUT
               // they dont seem to be going away"): an auto-close's KIND never
               // changes when accounting fixes its time — so a corrected or
               // replaced auto-out counts as VERIFIED and stops flagging.
-              else { if (pO.kind === "clock_out_auto" && !pO.corrected_by && !pO.added_by) autoN++; if (!openP) extraOuts++; openP = null; }
+              else { if (pO.kind === "clock_out_auto" && !pO.corrected_by && !pO.added_by) autoN++; if (pO.kind === "clock_out_lunch" && pO.added_by === pO.employee_id && !pO.corrected_by) late398++; if (!openP) extraOuts++; openP = null; }   // Block 398: a lunch they added late
             }
             const openEnd = Boolean(openP) && dsO !== todayO215;
-            if (extraIns || extraOuts || openEnd || autoN) odd215.push({
+            if (extraIns || extraOuts || openEnd || autoN || late398) odd215.push({ late398: late398 > 0,
               emp: eO.id, name: `${eO.first_name} ${eO.last_name}`, ds: dsO,
               bits: [extraIns ? `${extraIns} extra IN${extraIns > 1 ? "s" : ""} (double-tap?)` : "",
                      extraOuts ? `${extraOuts} extra OUT${extraOuts > 1 ? "s" : ""}` : "",
                      openEnd ? "no clock-out recorded" : "",
-                     autoN ? "auto-closed by the system — verify" : ""].filter(Boolean).join(" · ") });
+                     autoN ? "auto-closed by the system — verify" : "",
+                     late398 ? "lunch added late by them (forgot to clock out) — check the time" : ""].filter(Boolean).join(" · ") });
           }
         }
         odd215.sort((aO, zO) => (aO.ds < zO.ds ? 1 : aO.ds > zO.ds ? -1 : aO.name < zO.name ? -1 : 1));
@@ -22269,7 +22389,7 @@ self.addEventListener("notificationclick", (e) => {
       const day = phxDate(Date.now()), d30 = phxDate(Date.now() - 30 * 86400000);
       const [items, mine, team, cab, cd391] = await Promise.all([
         db(`supply_item?select=id,pnum,name,grp,sub,unit,sort&retired=is.false&order=sort.asc`),
-        db(`supply_use?select=id,item_id,write_in,unit,qty,build_id,line_id,day,kind,created_at,shop_use&employee_id=eq.${sidS}&day=gte.${d30}&order=day.desc&limit=3000`),
+        db(`supply_use?select=id,item_id,write_in,unit,qty,build_id,line_id,day,kind,created_at,shop_use,split_key&employee_id=eq.${sidS}&day=gte.${d30}&order=day.desc&limit=3000`),   // Block 398: + split_key
         db(`supply_use?select=item_id&department=eq.${encodeURIComponent(who388.dept)}&kind=eq.use&item_id=not.is.null&qty=gt.0&day=gte.${d30}&limit=3000`),
         supCab382(sidS, who388.dept),
         supChoiceData391(sidS),   // Block 391: the "Which cab?" list, same wave
@@ -22297,11 +22417,19 @@ self.addEventListener("notificationclick", (e) => {
       // Block 391: sure = the app knows the cab (open Body step / crating step / the line's cab). Not sure → the person's own last
       // pick today (a cab, or Shop use on purpose) is remembered; with no pick yet, the screen asks once.
       let cab391 = { id: cab.id, label: cab.id ? lab[cab.id] || "cab" : "", line_id: cab.line_id, sure: Boolean(cab.id), shop: false };
+      // Fable audit (398): with a Body step open the app is "sure" of ONE cab and the split he ticked this morning was forgotten on
+      // every entry — if today's last pick was a split that includes that cab, the split stays the default.
+      const lastS398 = cab.id ? today.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).find((r) => r.build_id || r.shop_use) : null;
+      if (cab.id && lastS398 && lastS398.split_key && String(lastS398.split_key).split(",").includes(cab.id)) { const ids398 = String(lastS398.split_key).split(",");
+        const more = ids398.filter((x) => !lab[x]); if (more.length) for (const b2 of await db(`build?select=id,order_number,customer_name&id=in.(${more.join(",")})`)) lab[b2.id] = supCabLabel382(b2);
+        cab391 = { id: "split:" + lastS398.split_key, split: ids398, label: "÷" + ids398.length + " · " + ids398.map((x) => lab[x] || "cab").join(" + "), line_id: cab.line_id, sure: true, shop: false, remembered: true }; }
       if (!cab.id) { const lastP = today.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).find((r) => r.build_id || r.shop_use);
-        if (lastP) cab391 = { id: lastP.build_id || null, label: lastP.build_id ? lab[lastP.build_id] || "cab" : "", line_id: cab.line_id, sure: true, shop: !lastP.build_id, remembered: true }; }
+        if (lastP && lastP.split_key) { const ids398 = String(lastP.split_key).split(",");   // Block 398: the last pick today was a split → the same split again
+          cab391 = { id: "split:" + lastP.split_key, split: ids398, label: "÷" + ids398.length + " · " + ids398.map((x) => lab[x] || "cab").join(" + "), line_id: cab.line_id, sure: true, shop: false, remembered: true }; }
+        else if (lastP) cab391 = { id: lastP.build_id || null, label: lastP.build_id ? lab[lastP.build_id] || "cab" : "", line_id: cab.line_id, sure: true, shop: !lastP.build_id, remembered: true }; }
       return json(200, { ok: true, on: true, eligible: true, required: false, day, gone, recent, recent_mine: recentMine, dept: who388.dept, choices: supChoices391(who388.dept, today, cd391),
         items: items.map((i) => ({ id: i.id, pnum: i.pnum, name: i.name, grp: i.grp, sub: i.sub, unit: i.unit })),
-        today: today.map((r) => ({ id: r.id, item_id: r.item_id, write_in: r.write_in, unit: r.unit, qty: Number(r.qty) || 0, build_id: r.build_id, line_id: r.line_id, cab: r.build_id ? lab[r.build_id] || "cab" : "", shop: Boolean(r.shop_use) })),
+        today: today.map((r) => ({ id: r.id, item_id: r.item_id, write_in: r.write_in, unit: r.unit, qty: Number(r.qty) || 0, build_id: r.build_id, line_id: r.line_id, cab: r.build_id ? lab[r.build_id] || "cab" : "", shop: Boolean(r.shop_use), ...(r.split_key ? { sk: r.split_key } : {}) })),   // Block 398: sk = a split line (the screen groups them)
         usual, cab: cab391 });
     }
     if (url.pathname === "/api/supplies/cabs" && req.method === "GET") {   // the "change cab" list — only fetched when tapped
@@ -22324,6 +22452,32 @@ self.addEventListener("notificationclick", (e) => {
       const buildId = b.build_id && isUuid(b.build_id) ? b.build_id : null;
       const lineId = Number.isInteger(Number(b.line_id)) && Number(b.line_id) > 0 ? Number(b.line_id) : null;
       const shop391 = !buildId && b.shop === true;   // Block 391: "Shop use — not billed", picked on purpose (an old screen sends nothing → not on an order yet, Kailey sorts it)
+      // Block 398: one entry split evenly across 2–4 cabs (Body Shop) — set the TOTAL; each cab's row gets its exact share
+      if (Array.isArray(b.split)) {
+        if (who388.dept !== "Body Shop") return json(403, { ok: false, error: "Splitting across cabs is for Body Shop" });
+        const ids = [...new Set(b.split.filter((x) => isUuid(x)))].sort();
+        if (ids.length < 2 || ids.length > SUP_SPLIT_MAX398 || ids.length !== b.split.length) return json(400, { ok: false, error: "Pick 2 to 4 cabs to split across" });
+        const key = ids.join(","), shares = supShares398(qty, ids.length), rowsIn = b.rows && typeof b.rows === "object" ? b.rows : {};
+        const [bsOk, itS, exS] = await Promise.all([
+          db(`build?select=id&id=in.(${ids.join(",")})`),
+          b.item_id ? (isUuid(b.item_id) ? db(`supply_item?select=id,unit,retired&id=eq.${b.item_id}`).then((r) => r[0] || null) : Promise.resolve(null)) : Promise.resolve(null),
+          db(`supply_use?select=id,build_id,item_id&employee_id=eq.${sidS}&day=eq.${day}&kind=eq.use&split_key=eq.${encodeURIComponent(key)}`),
+        ]);
+        if (bsOk.length !== ids.length) return json(400, { ok: false, error: "One of those cabs isn't on the board any more — pick the cabs again" });
+        if (b.item_id && (!itS || itS.retired)) return json(400, { ok: false, error: "That item is no longer on the list — refresh" });
+        const wiS = itS ? null : String(b.write_in || "").trim().slice(0, 80);
+        if (!itS && !wiS) return json(400, { ok: false, error: "Type what it was first" });
+        const unitS = itS ? itS.unit : SUP_UNITS382.includes(b.unit) ? b.unit : "each", out = {};
+        await Promise.all(ids.map(async (bid, i) => {
+          const given = isUuid(rowsIn[bid]) ? exS.find((r) => r.id === rowsIn[bid] && r.build_id === bid) : null;   // only my own split rows of today, for this cab
+          const mine = given || (itS ? exS.find((r) => r.build_id === bid && r.item_id === itS.id) : null);
+          if (mine) { await db(`supply_use?id=eq.${mine.id}`, { method: "PATCH", body: JSON.stringify({ qty: shares[i], updated_at: nowIso, updated_by: sidS }) }); out[bid] = mine.id; return; }
+          const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", item_id: itS ? itS.id : null, write_in: wiS, wi_state: wiS ? "open" : null, unit: unitS, qty: shares[i], department: who388.dept, build_id: bid, shop_use: false, line_id: lineId, source: src, split_key: key, updated_by: sidS }) });
+          out[bid] = ins && ins.id;
+        }));
+        if (wiS && !Object.keys(rowsIn).length) logEvent("supplies.write_in", sidS, { text: wiS, unit: unitS, qty, split: ids.length });
+        return json(200, { ok: true, rows: out, qty });
+      }
       if (b.row_id) {
         if (!isUuid(b.row_id)) return json(400, { ok: false, error: "Unknown line" });
         const [row] = await db(`supply_use?select=id,employee_id,day,kind&id=eq.${b.row_id}`);
@@ -22335,7 +22489,7 @@ self.addEventListener("notificationclick", (e) => {
         if (!isUuid(b.item_id)) return json(400, { ok: false, error: "Unknown item" });
         const [it] = await db(`supply_item?select=id,unit,retired&id=eq.${b.item_id}`);
         if (!it || it.retired) return json(400, { ok: false, error: "That item is no longer on the list — refresh" });
-        const [ex] = await db(`supply_use?select=id&employee_id=eq.${sidS}&day=eq.${day}&kind=eq.use&item_id=eq.${it.id}&build_id=${buildId ? "eq." + buildId : "is.null"}${buildId ? "" : "&shop_use=is." + shop391}&limit=1`);
+        const [ex] = await db(`supply_use?select=id&employee_id=eq.${sidS}&day=eq.${day}&kind=eq.use&item_id=eq.${it.id}&build_id=${buildId ? "eq." + buildId : "is.null"}${buildId ? "" : "&shop_use=is." + shop391}&split_key=is.null&limit=1`);   // Block 398: never a split line
         if (ex) { await db(`supply_use?id=eq.${ex.id}`, { method: "PATCH", body: JSON.stringify({ qty, updated_at: nowIso, updated_by: sidS }) }); return json(200, { ok: true, row: { id: ex.id, qty } }); }
         const [ins] = await db("supply_use", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ employee_id: sidS, day, kind: "use", item_id: it.id, unit: it.unit, qty, department: who388.dept, build_id: buildId, shop_use: shop391, line_id: lineId, source: src, updated_by: sidS }) });
         return json(200, { ok: true, row: { id: ins && ins.id, qty } });
@@ -22445,7 +22599,7 @@ self.addEventListener("notificationclick", (e) => {
           const lbB = {}; for (const x of bl) (lbB[x.build_id] = lbB[x.build_id] || []).push(x);
           const locked = rows.filter((r) => supBilledBy392(r, lbB));   // Fable audit: the same rule the report shows
           if (locked.length) return [0, `${locked.length === 1 ? "That line is" : locked.length + " of those lines are"} already billed on that order — undo the bill first`];
-          await db(`supply_use?id=in.(${rows.map((r) => r.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ build_id: target, shop_use: shop, updated_at: nowIso, updated_by: sidS }) });
+          await db(`supply_use?id=in.(${rows.map((r) => r.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ build_id: target, shop_use: shop, split_key: null /* Fable (398): a moved line is no longer part of the split */, updated_at: nowIso, updated_by: sidS }) });
           logEvent("supplies.moved", sidS, { rows: rows.map((r) => ({ id: r.id, from: r.build_id || (r.shop_use ? "shop" : null) })), to: target || (shop ? "shop" : null), note: String(b.note || "").slice(0, 200) || null });
           return [rows.length, null];
         };
@@ -22517,7 +22671,7 @@ self.addEventListener("notificationclick", (e) => {
           out = ["Department,P#,Item,Unit,Quantity,From,To"].concat(lines.map((x) => [x.dep, x.L.pnum, (x.L.wi ? "(write-in) " : "") + x.L.name, x.L.unit, supQ382(x.q), period.from, period.to].map(c).join(","))).join("\n");
         } else {
           const stC392 = (r) => { if (!r.build_id) return r.shop_use ? "Shop use" : "Not on an order"; if (!SUP_BILL_DEPTS392.includes(r.department)) return "Tracked only"; const lb = supBilledBy392(r, d.billsBy); return lb ? "Billed through " + lb.through_day : "To bill"; };
-          out = ["Date,Employee,Department,Cab,P#,Item,Unit,Quantity,Correction note,Customer,Billing"].concat(d.rows.map((r) => { const L = d.labelOf(r); return [r.day, who(r.employee_id), r.department || "", r.build_id ? cab(r.build_id) : (r.shop_use ? "Shop" : ""), L.pnum, (L.wi ? "(write-in) " : "") + L.name, L.unit, supQ382(r.qty), r.fix_reason || "", r.build_id && d.byB[r.build_id] ? d.byB[r.build_id].customer_name || "" : "", stC392(r)].map(c).join(","); })).join("\n");   // Block 392: + customer + billing (added at the END — existing columns unchanged)
+          out = ["Date,Employee,Department,Cab,P#,Item,Unit,Quantity,Correction note,Customer,Billing,Split"].concat(d.rows.map((r) => { const L = d.labelOf(r); return [r.day, who(r.employee_id), r.department || "", r.build_id ? cab(r.build_id) : (r.shop_use ? "Shop" : ""), L.pnum, (L.wi ? "(write-in) " : "") + L.name, L.unit, supQ382(r.qty), r.fix_reason || "", r.build_id && d.byB[r.build_id] ? d.byB[r.build_id].customer_name || "" : "", stC392(r), r.split_key ? "÷" + String(r.split_key).split(",").length : ""].map(c).join(","); })).join("\n");   // Block 392: + customer + billing (added at the END — existing columns unchanged) · Block 398 (Daniel 12/3 08:53): + Split, last (÷3 = one share of a 3-cab split; blank = a normal line)
         }
         const tag = `${period.from}_to_${period.to}${f.dept ? "_" + f.dept.replace(/\s+/g, "") : ""}`;
         res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="shopboard-supplies-${url.searchParams.get("csv") === "dept" ? "by-department" : "lines"}-${tag}.csv"` });
