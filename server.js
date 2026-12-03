@@ -4330,14 +4330,19 @@ const prepStrip301 = (b, canPrep, clockedIn) => {
     : p.state === "in_progress" ? `<span class="chip" style="background:#2a2200;border-color:#7a5900;color:#ffd60a">&#9881; Panels in progress &middot; ${p.hrs}h of ${p.std}h</span>`
     : p.state === "skipped" ? `<span class="chip" style="background:#2c2c2e;color:#c7c7cc">Skipped &mdash; crew preps as they go${p.by ? ` &middot; ${whEsc288(p.by)}` : ""}</span>`   // Block 366
     : `<span class="chip unv">Not prepped &middot; ${p.std} h allowed</span>`;   // Block 366: plain words — optional, never a stop sign
-  if (!canPrep || p.state === "done") return `<div class="prep301">${chip}</div>`;
+  // Block 399 (Daniel 12/3 09:30 — Eric's 12/1 prep landed on 23738, the panels were 23979's): "Wrong cab? Move this prep" —
+  // the stints, the state and the prep photos go to the right cab; Eric for his own today/yesterday, admins any time (server rules).
+  const mv399 = canPrep && (p.state === "done" || p.state === "in_progress") ? ` <a href="#" class="mv399" onclick="prepMove399('${b.id}',this);return false">Wrong cab? Move this prep</a><div class="pm399" id="pm399-${b.id}"></div>` : "";
+  if (!canPrep || p.state === "done") return `<div class="prep301">${chip}${mv399}</div>`;
   const dis = clockedIn ? "" : " disabled title=\"Clock in first\"";
   if (p.state === "skipped") return `<div class="prep301">${chip} <button class="b sm366"${dis} onclick="post('/api/prep/unskip',{build_id:'${b.id}'},this)">Undo skip</button></div>`;   // Block 366
   if (p.mine) return `<div class="prep301 on"><b style="color:#ffd60a">&#9881; You're prepping this cab &middot; ${p.hrs}h</b>
       <button class="b grn"${dis} onclick="post('/api/prep/done',{build_id:'${b.id}'},this)">&#10003; Panels ready</button>
       <button class="b mv" onclick="document.getElementById('ppf-${b.id}').click()">&#128247; Photo</button><input type="file" id="ppf-${b.id}" accept="image/*" capture="environment" multiple style="display:none" onchange="prepPhoto302('${b.id}',this)">
-      <button class="b mv"${dis} onclick="post('/api/prep/back',{build_id:'${b.id}'},this)">&#9208; Pause &mdash; back to warehouse</button><span id="ppm-${b.id}" style="font-size:.85rem;color:#ffd60a"></span></div>`;
-  return `<div class="prep301">${chip} <button class="b"${dis} style="border-color:#7a5900" onclick="post('/api/prep/start',{build_id:'${b.id}'},this)">${p.state === "in_progress" ? "&#9654; Resume prepping" : "Start prepping"}</button> <button class="b sm366"${dis} onclick="arm(this,()=>post('/api/prep/skip',{build_id:'${b.id}'},this))">Skip &mdash; crew will prep</button></div>`;   // Block 366: the honest skip
+      <button class="b mv"${dis} onclick="post('/api/prep/back',{build_id:'${b.id}'},this)">&#9208; Pause &mdash; back to warehouse</button><span id="ppm-${b.id}" style="font-size:.85rem;color:#ffd60a"></span>${mv399}</div>`;
+  const cl399 = (x) => String(x || "").replace(/[^A-Za-z0-9 #.\-]/g, "");   // safe inside the onclick string
+  const who399 = `Order ${cl399(b.order_number)}${b.cab_number ? ` &middot; Cab #${cl399(b.cab_number)}` : ""}`;   // Block 399: the start tap names the cab
+  return `<div class="prep301">${chip} <button class="b"${dis} style="border-color:#7a5900" onclick="armMv288(this,'Prep ${who399}? Tap again',()=>post('/api/prep/start',{build_id:'${b.id}'},this))">${p.state === "in_progress" ? "&#9654; Resume prepping" : "Start prepping"}</button> <button class="b sm366"${dis} onclick="arm(this,()=>post('/api/prep/skip',{build_id:'${b.id}'},this))">Skip &mdash; crew will prep</button>${mv399}</div>`;   // Block 366: the honest skip
 };
 // Block 328 (Daniel 10/25 20:39: "build warehouses kit lanes to make it and body shop look and feel the same"): the
 // Home shows CARDS — one per waiting cab, no buttons; every action (verify / short / note / build sooner-later / pull /
@@ -4383,7 +4388,7 @@ function whOwedLane344(b, owed, canAct) {
     <div class="np" id="ko344-${b.id}" style="display:none;margin-top:10px"><div style="font-size:.85rem;opacity:.75">Fix a typo, add a part that turned up missing, or take one off. Separate parts with commas.</div><input id="kn344-${b.id}" maxlength="400" value="${whEsc288(owed.kit_note || "")}" data-was="${whEsc288(owed.kit_note || "")}"><button class="b grn" onclick="saveOwed344(this,'${b.id}')">Save the list</button> <button class="b mv" onclick="closeOwed344('${b.id}')">Cancel</button></div>` : `<span style="opacity:.6">Clock in to tap Arrived.</span>`}<div class="msg err" id="err"></div></div>`;
 }
 // Block 328: the cab ON THE LINE, on its own page — the panel-prep strip with its buttons (the Home shows the chip only)
-const whOnLineLane328 = (q, canPrep, clockedIn) => `<div class="now"><span class="tag">ON THE LINE NOW</span><b>Order ${whEsc288(q.order_number)}</b>${q.cab_number ? ` &middot; Cab #${whEsc288(q.cab_number)}` : ""}${q.family ? ` &middot; ${whEsc288(q.family)}` : ""}${q.prep && q.prep.state !== "done" ? prepBox366(q, canPrep, clockedIn, true) : `<div class="prep301"><span class="chip ok">&#10003; Panels ready${q.prep && q.prep.hrs ? ` &middot; ${q.prep.hrs}h` : ""}${q.prep && q.prep.by ? ` &middot; ${whEsc288(q.prep.by)}` : ""}</span></div>`}</div>`;
+const whOnLineLane328 = (q, canPrep, clockedIn) => `<div class="now"><span class="tag">ON THE LINE NOW</span><b>Order ${whEsc288(q.order_number)}</b>${q.cab_number ? ` &middot; Cab #${whEsc288(q.cab_number)}` : ""}${q.family ? ` &middot; ${whEsc288(q.family)}` : ""}${q.prep && q.prep.state !== "done" ? prepBox366(q, canPrep, clockedIn, true) : q.prep && canPrep ? prepStrip301(q, canPrep, clockedIn) : `<div class="prep301"><span class="chip ok">&#10003; Panels ready${q.prep && q.prep.hrs ? ` &middot; ${q.prep.hrs}h` : ""}${q.prep && q.prep.by ? ` &middot; ${whEsc288(q.prep.by)}` : ""}</span></div>`}</div>`;   // Block 399: a panel-prep person sees the move link on a ready cab too
 // Block 328: the warehouse queue data — one assembly shared by the Home (cards) and the cab page (the actions).
 // Moved verbatim out of the /home route (Blocks 97/212/254/288/301/305 inside); only the return is new.
 async function whQueueData328(empId, emp) {
@@ -4505,6 +4510,8 @@ const whCss288 = `<style>
   .pbox366{flex:1 1 100%;border:1px dashed #555;border-radius:10px;padding:10px 12px;background:#161719}
   .pbt366{font-weight:700;margin-bottom:4px}.opt366{font-size:.68rem;font-weight:800;letter-spacing:.06em;background:#3a3a3c;color:#c7c7cc;border-radius:5px;padding:2px 6px;margin-left:6px;vertical-align:middle}
   .pbs366{font-size:.86rem;color:#aeaeb2}.pbox366 .prep301{margin-top:4px}
+  .mv399{font-size:.82rem;color:#8e8e93;text-decoration:underline;margin-left:6px;white-space:nowrap}.pm399:empty{display:none}.pm399{flex:1 1 100%;background:#1c1c1e;border:1px solid #444;border-radius:10px;padding:10px;margin-top:6px}
+  .pm399 .b{margin:0 6px 6px 0;text-align:left}.pm399 .h399{font-weight:700;margin-bottom:6px}.pm399 .n399{font-size:.84rem;color:#aeaeb2;margin:2px 0 8px}
   .mv366{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.8rem;color:#8e8e93}
 </style>`;
 const whPageScript328 = (ah) => `${netJs}
@@ -4528,6 +4535,20 @@ const whPageScript328 = (ah) => `${netJs}
     const n = p.querySelector(".npn"); if (n) n.textContent = asShort ? "Save note only" : "Save note";
     const i = document.getElementById("kn-" + id); if (i) i.focus(); }
   function closeNote288(id){ const p = document.getElementById("np-" + id); if (p) p.style.display = "none"; }
+  /* Block 399: Wrong cab? Move this prep — read the cabs it can go to (only on tap), pick one, tap twice. */
+  async function prepMove399(id, a){ var box = document.getElementById("pm399-" + id); if (!box) return; if (box.innerHTML) { box.innerHTML = ""; return; }
+    box.textContent = "Loading the cabs\u2026";
+    try { var r = await fetch("/api/prep/move-targets?from=" + encodeURIComponent(id), { cache: "no-store", credentials: "same-origin" }); var j = await r.json();
+      if (!j.ok) { box.textContent = j.error || "Can't move this prep"; return; }
+      box.innerHTML = ""; var h = document.createElement("div"); h.className = "h399"; h.textContent = "Which cab were these panels really for?"; box.appendChild(h);
+      var n = document.createElement("div"); n.className = "n399"; n.textContent = "Moves " + j.from.hrs + " h of prep" + (j.from.state === "done" ? " and \u201cPanels ready\u201d" : "") + (j.from.photos ? " and " + j.from.photos + " photo" + (j.from.photos === 1 ? "" : "s") : "") + " off Order " + j.from.order + ". Pay doesn\u2019t change."; box.appendChild(n);
+      if (!j.cabs.length) { var e = document.createElement("div"); e.className = "n399"; e.textContent = "No other cab on the board is open for prep."; box.appendChild(e); }
+      /* Fable audit: the live board has ~25 cabs waiting — show the cabs on a line + the next few up, the rest behind one tap */
+      var more = null; j.cabs.forEach(function(c, i){ var b = document.createElement("button"); b.className = "b"; if (i >= 6 && j.cabs.length > 8) { b.style.display = "none"; b.dataset.x399 = "1"; } b.textContent = "Order " + c.order + (c.cab ? " \u00b7 Cab #" + c.cab : "") + (c.where ? " \u00b7 " + c.where : "");
+        b.onclick = function(){ armMv288(b, "Move it to Order " + c.order + "? Tap again", function(){ post("/api/prep/move", { build_id: id, to_build_id: c.id }, b); }); }; box.appendChild(b); });
+      if (box.querySelector("[data-x399]")) { more = document.createElement("button"); more.className = "b mv"; more.textContent = "Show all " + j.cabs.length + " cabs"; more.onclick = function(){ [].forEach.call(box.querySelectorAll("[data-x399]"), function(q){ q.style.display = ""; }); more.remove(); }; box.appendChild(more); }
+      var x = document.createElement("button"); x.className = "b mv"; x.textContent = "Cancel"; x.onclick = function(){ box.innerHTML = ""; }; box.appendChild(x);
+    } catch (e) { box.textContent = "Network hiccup \u2014 try again"; } }
   /* Block 366 (#5): "Panels ready" under 5 minutes of prepping — did the crew do it instead? Two plain choices, no reload. */
   function quick366(btn, payload){ if (btn.parentNode.querySelector(".q366")) return; var box = document.createElement("div"); box.className = "q366"; box.style.cssText = "flex:1 1 100%;background:#2a2200;border:1px solid #7a5900;border-radius:10px;padding:10px;margin-top:6px";
     var t = document.createElement("div"); t.style.cssText = "font-weight:700;margin-bottom:8px;color:#ffd60a"; t.textContent = "That was quick \u2014 did the crew do the prep instead?"; box.appendChild(t);
@@ -4567,7 +4588,7 @@ const whPageScript328 = (ah) => `${netJs}
         // Plain string tests now; NEVER write "\/" inside a page template.
         if (url === "/api/clock/in") mark372();   // Block 372: the out buttons wait 3 s
         if (url.indexOf("/api/clock/") === 0) return swapIn292(".wrap", url.indexOf("/switch") > -1 ? "Switched" : url.indexOf("/in") > -1 ? "Clocked IN" : "Clocked OUT" + (payload && payload.reason ? " \u2014 " + String(payload.reason).toUpperCase() : ""));   // Block 292 · Block 372: say which: clock taps redraw in place · Block 328: a switch is not a clock-out
-        if (url.indexOf("/api/prep/") === 0) return swapIn292(".wrap", url.indexOf("/start") > -1 ? "Prepping panels" : url.indexOf("/done") > -1 ? "Panels ready" : url.indexOf("/unskip") > -1 ? "Skip undone" : url.indexOf("/skip") > -1 ? "Panel prep skipped" : "Back on warehouse");   // Block 304 · Block 366: skip / unskip
+        if (url.indexOf("/api/prep/") === 0) return swapIn292(".wrap", url.indexOf("/start") > -1 ? "Prepping panels" : url.indexOf("/move") > -1 ? "Prep moved" : url.indexOf("/done") > -1 ? "Panels ready" : url.indexOf("/unskip") > -1 ? "Skip undone" : url.indexOf("/skip") > -1 ? "Panel prep skipped" : "Back on warehouse");   // Block 304 · Block 366: skip / unskip
         return location.reload();   // every other action still reloads
       }
       // Block 124 (logic audit M6): if the tap failed because we're no longer
@@ -17943,6 +17964,69 @@ const handleRequest355 = async (req, res) => {
       await voidShipChecks341(build_id, bK.order_number, eK, "sent back to Body");   // Block 341 (reviewer): the check is verified again when the cab comes back
       try { void notify("wh.sent_back", [...new Set([...(await floorMgrIds220("inspect")), ...(await adminIds225())])], `Order ${bK.order_number}${bK.cab_number ? ` (Cab #${bK.cab_number})` : ""} is back in Body`, `${meK.first_name} sent it back from crating: ${reason}. Reopen the step it needs, then tap Done in primer again.`, "/body/" + encodeURIComponent(bK.order_number)); } catch (e) { console.error("sent-back notify:", e && e.message); }
       return json(200, { ok: true });
+    }
+    // ===== Block 399 (Daniel 12/3 09:25 + 09:30): MOVE A PREP TO THE RIGHT CAB. Eric started prep on 23738 by mistake on 12/1 —
+    // the panels were 23979's. Every prep stint is a line-19 clock-in carrying the cab (fix_build_id); moving them re-points that
+    // pointer (times untouched → pay untouched), the cab's prep state/started/ready/by go with them, the prep photos too. The old
+    // cab is back to "not started". Rules: admins any time (no Wi-Fi gate — Daniel fixes from anywhere); a panel-prep person only
+    // when every stint is their own and none is older than yesterday. The target must be on the board with no prep of its own.
+    // Each punch is stamped corrected_by/at/note; audited prep.moved; reads ride only the tap (no page waits).
+    const prepMv399 = async (fromId, toId) => {
+      const e = await liveSession(req); if (!e) return [json(401, { ok: false, error: "Signed out — sign in again" })];
+      const [m] = await db(`employee?select=id,first_name,department,role,panel_prep&id=eq.${e}`);
+      if (!m || !(m.panel_prep || m.role === "admin")) return [json(403, { ok: false, error: "Panel prep isn't switched on for you" })];
+      const adm = m.role === "admin";
+      if (!adm) { const g = wifiGate(req); if (g) return [json(403, { ok: false, error: g })]; }
+      if (!isUuid(fromId)) return [json(400, { ok: false, error: "That cab reference isn't valid" })];
+      const [[bF], punches, photos] = await Promise.all([
+        db(`build?select=id,order_number,cab_number,state,prep_state,prep_started_at,prep_done_at,prep_done_by&id=eq.${fromId}`),
+        db(`clock_event?select=id,employee_id,claimed_at&voided=is.false&kind=eq.clock_in&line_id=eq.${PREP_LINE_ID}&fix_build_id=eq.${fromId}&order=claimed_at.asc&limit=500`),
+        db(`build_photo?select=id&build_id=eq.${fromId}&kind=eq.prep&limit=500`).catch(() => [])]);
+      if (!bF) return [json(404, { ok: false, error: "Cab not found" })];
+      // Fable audit: "Panels ready" tapped on the wrong cab with NO stints (a 0 h ready) moves too — the state alone. It also makes
+      // a move that died halfway (stints moved, the cab's state not yet) safe to tap again.
+      if (!["in_progress", "done"].includes(bF.prep_state)) return [json(400, { ok: false, error: "There's no prep on this cab to move" })];
+      if (!adm) {
+        if (punches.some((x) => x.employee_id !== e) || (bF.prep_state === "done" && bF.prep_done_by && bF.prep_done_by !== e)) return [json(403, { ok: false, error: "Someone else prepped on this cab too — ask an admin to move it" })];
+        const first399 = punches.length ? punches[0].claimed_at : (bF.prep_started_at || bF.prep_done_at);
+        if (!first399 || phxDate(new Date(first399).getTime()) < phxDate(Date.now() - 86400000)) return [json(403, { ok: false, error: "That prep is older than yesterday — ask an admin to move it" })];
+      }
+      let bT = null;
+      if (toId !== undefined) {
+        if (!isUuid(toId) || toId === fromId) return [json(400, { ok: false, error: "Pick the cab it belongs to" })];
+        [bT] = await db(`build?select=id,order_number,cab_number,state,prep_state&id=eq.${toId}`);
+        if (!bT || !["upcoming", "active", "rework", "awaiting_inspection"].includes(bT.state)) return [json(400, { ok: false, error: "That cab isn't on the board anymore — refresh", stale: true })];
+        if (bT.prep_state && !["none", "skipped"].includes(bT.prep_state)) return [json(400, { ok: false, error: `Order ${bT.order_number} already has prep of its own — ask an admin`, stale: true })];
+      }
+      return [null, { e, m, adm, bF, bT, punches, photos }];
+    };
+    if (url.pathname === "/api/prep/move-targets" && req.method === "GET") {
+      const [failT, T] = await prepMv399(String(url.searchParams.get("from") || "")); if (failT) return failT;
+      const [cabs, lines] = await Promise.all([
+        db(`build?select=id,order_number,cab_number,state,line_id,prep_state,queue_pos&state=in.(upcoming,active,rework,awaiting_inspection)&id=neq.${T.bF.id}&limit=300`),
+        db(`line?select=id,name`).catch(() => [])]);
+      const ln = Object.fromEntries(lines.map((l) => [l.id, l.name]));
+      const rank = { active: 0, rework: 1, awaiting_inspection: 1, upcoming: 2 };
+      const out = cabs.filter((c) => !c.prep_state || c.prep_state === "none" || c.prep_state === "skipped")
+        .sort((a, b) => (rank[a.state] - rank[b.state]) || (a.queue_pos == null ? 1e9 : a.queue_pos) - (b.queue_pos == null ? 1e9 : b.queue_pos) || (a.line_id || 99) - (b.line_id || 99) || String(a.order_number).localeCompare(String(b.order_number)))
+        .map((c) => ({ id: c.id, order: c.order_number, cab: c.cab_number || "", where: c.state === "upcoming" ? `waiting${ln[c.line_id] ? ` for ${ln[c.line_id]}` : ""}` : `${ln[c.line_id] ? `on ${ln[c.line_id]}` : "on a line"}${c.state === "active" ? "" : " (" + c.state.replace("_", " ") + ")"}` }));
+      const hrsT = (await prepHours301([T.bF.id]).catch(() => ({})))[T.bF.id] || 0;
+      return json(200, { ok: true, from: { order: T.bF.order_number, cab: T.bF.cab_number || "", state: T.bF.prep_state, hrs: Math.round(hrsT * 10) / 10, photos: T.photos.length }, cabs: out });
+    }
+    if (url.pathname === "/api/prep/move" && req.method === "POST") {
+      const pM = await body(req);
+      const [failM, M] = await prepMv399(String(pM.build_id || ""), String(pM.to_build_id || "")); if (failM) return failM;
+      const { e, m, bF, bT, punches, photos } = M;
+      const hrsM = (await prepHours301([bF.id]).catch(() => ({})))[bF.id] || 0;
+      const nowM = new Date().toISOString();
+      const note = `Panel prep moved from Order ${bF.order_number} to Order ${bT.order_number} by ${m.first_name} (wrong cab)`;
+      if (punches.length) await db(`clock_event?id=in.(${punches.map((x) => x.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ fix_build_id: bT.id, corrected_by: e, corrected_at: nowM, correction_note: note }) });
+      await db(`build?id=eq.${bT.id}`, { method: "PATCH", body: JSON.stringify({ prep_state: bF.prep_state, prep_started_at: bF.prep_started_at || (punches[0] ? punches[0].claimed_at : bF.prep_done_at), prep_done_at: bF.prep_state === "done" ? bF.prep_done_at : null, prep_done_by: bF.prep_state === "done" ? bF.prep_done_by : null }) });
+      await db(`build?id=eq.${bF.id}`, { method: "PATCH", body: JSON.stringify({ prep_state: "none", prep_started_at: null, prep_done_at: null, prep_done_by: null }) });
+      if (photos.length) await db(`build_photo?id=in.(${photos.map((x) => x.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ build_id: bT.id }) });
+      logEvent("prep.moved", e, { from_build: bF.id, from_order: bF.order_number, to_build: bT.id, to_order: bT.order_number, state: bF.prep_state, target_was: bT.prep_state || "none",
+        hours: Math.round(hrsM * 100) / 100, punches: punches.map((x) => x.id), who: [...new Set(punches.map((x) => x.employee_id))], photos: photos.length, prep_started_at: bF.prep_started_at, prep_done_at: bF.prep_done_at, prep_done_by: bF.prep_done_by, admin: M.adm });
+      return json(200, { ok: true, to: bT.order_number, hours: Math.round(hrsM * 10) / 10 });
     }
     if (url.pathname === "/api/prep/start" && req.method === "POST") {
       const [eP, failP, meP301] = await prepAuth301(); if (failP) return failP;
