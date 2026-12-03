@@ -2298,6 +2298,72 @@ sweepForgottenClockOuts();                       // boot sweep
   } catch (e280) { console.error("pace_v2 ensure failed:", e280.message); }
 })();
 setInterval(sweepForgottenClockOuts, 10 * 60 * 1000); // steady sweep
+// ===== Block 400 (Daniel 12/3 10:18 + 10:24 — "retire the USUAL LINES section", option B): LINE CREW IS AUTOMATIC. employee.lines
+// stays the one roster everything reads (the line's alerts — options signed off / rework / fix job back / customer return; the
+// crew-off finish dates; the End-of-day heads-up on your own line; rework on your home; the clock-in buttons; Kailey's default
+// line; the Lines page roster) — but nobody types it any more. Every hour (and 90 s after boot) each active Production person's
+// lines are worked out from where they actually clocked in over the last 21 days: hours on the 4 real lines (enabled lines only —
+// Shop time, Fix work, Production time never count); their top line always; another line when it is ≥ 25 % of their line hours
+// AND ≥ 8 h (helping out for a day or two never moves the alerts). No line hours in the window (vacation) = keep what they had.
+// Stored most-hours first (lines[0] is the "home" line). Every change is audited crew.lines_auto. Pages gain no reads.
+const CREW_DAYS400 = 21, CREW_SHARE400 = 0.25, CREW_MIN_H400 = 8, CREW_CAP_MS400 = 14 * 3600000;
+function crewHours400(evs, enabled, nowMs) {   // evs sorted by employee, then time → { emp: { line: hours } }
+  const out = {}; const by = {};
+  for (const e of evs) (by[e.employee_id] = by[e.employee_id] || []).push(e);
+  for (const [emp, list] of Object.entries(by)) {
+    list.sort((a, b) => (a.claimed_at < b.claimed_at ? -1 : a.claimed_at > b.claimed_at ? 1 : 0));
+    for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.kind !== "clock_in" || !enabled.has(Number(e.line_id))) continue;
+      const t0 = new Date(e.claimed_at).getTime(), t1 = list[i + 1] ? new Date(list[i + 1].claimed_at).getTime() : nowMs;
+      const ms = Math.min(Math.max(0, t1 - t0), CREW_CAP_MS400); if (!ms) continue;
+      (out[emp] = out[emp] || {})[Number(e.line_id)] = ((out[emp] || {})[Number(e.line_id)] || 0) + ms / 3600000; }
+  }
+  return out;
+}
+function crewPick400(hrs) {   // { line: hours } → [lines], most hours first; [] when no line hours
+  const ent = Object.entries(hrs || {}).map(([l, h]) => [Number(l), h]).filter(([, h]) => h > 0).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  if (!ent.length) return [];
+  const tot = ent.reduce((a, [, h]) => a + h, 0);
+  return ent.filter(([, h], i) => i === 0 || (h >= CREW_MIN_H400 && h / tot >= CREW_SHARE400)).map(([l]) => l);
+}
+// Fable audit (Daniel 12/3 10:43 — "michael should be line 2 … he was working on 3 the past two weeks because we were missing
+// pieces for line 2"): punches can't know WHY someone was on a line. An admin can SET a person's lines by hand on the People page;
+// that holds (the hourly run leaves them alone) until the punches agree with it — then it lets go by itself and the person is
+// automatic again. Kept in shop_setting crew_pin400 = { employee_id: [lines] } (no new column). Audited crew.pin_set / _cleared / _released.
+const crewSame400 = (a, b) => [...a].map(Number).sort((x, y) => x - y).join(",") === [...b].map(Number).sort((x, y) => x - y).join(",");
+async function crewPins400() { try { const [r] = await db(`shop_setting?select=value&key=eq.crew_pin400`); const o = r ? JSON.parse(r.value) : {}; return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } }
+async function crewPinsSave400(o) { await db(`shop_setting?key=eq.crew_pin400`, { method: "DELETE" }); if (Object.keys(o).length) await db("shop_setting", { method: "POST", body: JSON.stringify({ key: "crew_pin400", value: JSON.stringify(o) }) }); }
+let crewRun400 = null;
+async function crewSync400(why = "hourly") {
+  if (!DB_READY) return { ok: false, changed: [] };
+  if (crewRun400) return crewRun400;   // one at a time
+  crewRun400 = (async () => {
+    const nowMs = Date.now(), since = new Date(nowMs - CREW_DAYS400 * 86400000).toISOString();
+    const [emps, lines, pins] = await Promise.all([db(`employee?select=id,first_name,lines&active=is.true&department=eq.Production`), db(`line?select=id,enabled`), crewPins400()]);
+    let pinsDirty = false; const isProd = new Set(emps.map((e) => e.id));
+    for (const k of Object.keys(pins)) if (!isProd.has(k)) { delete pins[k]; pinsDirty = true; }   // left Production / deactivated → the hand-set lines go with them
+    if (!emps.length) { if (pinsDirty) await crewPinsSave400(pins); return { ok: true, changed: [], people: 0 }; }
+    const enabled = new Set(lines.filter((l) => l.enabled).map((l) => Number(l.id)));
+    const evs = await dbAll252(`clock_event?select=employee_id,line_id,kind,claimed_at&voided=is.false&employee_id=in.(${emps.map((e) => e.id).join(",")})&claimed_at=gte.${since}&order=claimed_at.asc,id.asc`);
+    const hrs = crewHours400(evs, enabled, nowMs); const changed = [];
+    for (const e of emps) {
+      const want = crewPick400(hrs[e.id]); const had = (Array.isArray(e.lines) ? e.lines : []).map(Number);
+      const pin = Array.isArray(pins[e.id]) ? pins[e.id].map(Number) : null;
+      if (pin) {
+        if (want.length && crewSame400(want, pin)) { delete pins[e.id]; pinsDirty = true; logEvent("crew.pin_released", null, { employee_id: e.id, name: e.first_name, lines: pin, why: "punches agree" }); }   // falls through → automatic from here
+        else { if (had.join(",") !== pin.join(",")) await db(`employee?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ lines: pin }) }); continue; }   // set by hand → hold
+      }
+      if (!want.length || want.join(",") === had.join(",")) continue;   // no line hours = keep what they had
+      await db(`employee?id=eq.${e.id}`, { method: "PATCH", body: JSON.stringify({ lines: want }) });
+      const hoursR = Object.fromEntries(Object.entries(hrs[e.id] || {}).map(([l, h]) => [l, Math.round(h * 10) / 10]));
+      logEvent("crew.lines_auto", null, { employee_id: e.id, name: e.first_name, from: had, to: want, hours: hoursR, days: CREW_DAYS400, why });
+      changed.push({ id: e.id, name: e.first_name, from: had, to: want });
+    }
+    if (pinsDirty) await crewPinsSave400(pins);
+    return { ok: true, changed, people: emps.length };
+  })().catch((e) => { console.error("crew sync:", e && e.message); return { ok: false, changed: [] }; }).finally(() => { setTimeout(() => { crewRun400 = null; }, 0); });
+  return crewRun400;
+}
+if (DB_READY) { setTimeout(() => { void crewSync400("boot"); }, 90 * 1000); setInterval(() => { void crewSync400("hourly"); }, 60 * 60 * 1000); }
 
 // Read a JSON request body (small, so no streaming worries).
 function body(req) {
@@ -9222,18 +9288,17 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
     <input id="np-fn" placeholder="First name" style="width:110px"> <input id="np-ln" placeholder="Last name" style="width:110px">
     <select id="np-d">${DEPTS.map((d) => `<option>${d}</option>`).join("")}</select>
     <select id="np-r">${ROLES.map((r) => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join("")}</select>
-    <input id="np-l" placeholder="lines e.g. 1,2 (Production only)" style="width:180px">
     <button class="b grn" onclick="addEmp(this)">Add + issue temp code</button>
     <span id="np-msg" style="font-size:.85rem;margin-left:6px"></span>
   </div>
   <div id="q389box" style="display:none;background:#10243a;border:1px solid #5eaeff66;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:.92rem;line-height:1.45"></div>   <!-- Block 389 -->
-  <div class="pwrap390"><table class="ppl390"><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Usual lines</th><th class="ck390" title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep<button type="button" class="q389" onclick="q389('pp')" aria-label="What does Panel prep do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th class="ck390" title="Flexible hours (Block 389): clocking in or out at ANY hour, ANY day is a normal punch for this person — no after-hours questions, no notices, nothing to approve. A forgotten clock-out still closes and gets flagged.">Flexible hours<button type="button" class="q389" onclick="q389('fx')" aria-label="What does Flexible hours do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th></th></tr>
+  <div class="pwrap390"><table class="ppl390"><tr><th>Name</th><th>Department</th><th>Role</th><th>Pay</th><th>Line crew<button type="button" class="q389" onclick="q389('lc')" aria-label="What is Line crew?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th class="ck390" title="Can laser-strip panels for any cab from the warehouse page (Block 301)">Panel prep<button type="button" class="q389" onclick="q389('pp')" aria-label="What does Panel prep do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th class="ck390" title="Flexible hours (Block 389): clocking in or out at ANY hour, ANY day is a normal punch for this person — no after-hours questions, no notices, nothing to approve. A forgotten clock-out still closes and gets flagged.">Flexible hours<button type="button" class="q389" onclick="q389('fx')" aria-label="What does Flexible hours do?" style="margin-left:5px;width:20px;height:20px;border-radius:50%;border:1px solid #5eaeff;background:none;color:#5eaeff;font-weight:700;font-size:.75rem;line-height:1;padding:0;cursor:pointer">?</button></th><th></th></tr>
   ${emps.map((e) => `<tr class="${e.active ? "" : "off"}">
     <td><b>${e.first_name} ${e.last_name}</b></td>
     <td><select id="d-${e.id}">${DEPTS.map((d) => `<option ${e.department === d ? "selected" : ""}>${d}</option>`).join("")}</select></td>
     <td><select id="r-${e.id}">${ROLES.map((r) => `<option value="${r}" ${e.role === r ? "selected" : ""}>${ROLE_LABEL[r]}</option>`).join("")}</select></td>
     <td><select id="p-${e.id}">${[["hourly", "Hourly"], ["salary", "Salary"], ["na", "Owner — n/a"]].map(([pv, pl]) => `<option value="${pv}" ${(e.pay_type || "hourly") === pv ? "selected" : ""}>${pl}</option>`).join("")}</select></td>   <!-- Block 200: hourly people are payroll; salary/owner stay OFF the Pay Worksheet totals -->
-    <td>${e.department === "Production" ? `<input class="ln" id="l-${e.id}" value="${(e.lines || []).join(",")}" placeholder="1,2">` : '<span style="opacity:.35">—</span>'}</td>
+    <td>${e.department === "Production" ? `<span class="lc400" title="${e.pin400 ? "Set by hand — holds until the punches agree" : `Automatic — from where ${e.first_name} clocked in the last 3 weeks`}">${(e.lines || []).length ? (e.lines || []).map((l) => "Line " + Number(l)).join(", ") : '<span style="opacity:.55;font-size:.85rem">sets itself once they clock in on a line</span>'}${e.pin400 ? ' <span style="color:#ffd60a;font-size:.8rem;white-space:nowrap">&#128204; set by hand</span>' : ""}</span>${e.active ? ` <a href="#" onclick="crewEdit400('${e.id}');return false" style="font-size:.8rem;color:#8e8e93">change</a><div id="lce-${e.id}" style="display:none;margin-top:6px;white-space:nowrap"><input class="ln" id="lci-${e.id}" value="${(e.lines || []).join(",")}" placeholder="2" inputmode="numeric" aria-label="Line numbers for ${e.first_name}, main line first"> <button class="b" onclick="crewSet400('${e.id}',this)">Set</button>${e.pin400 ? ` <button class="b" onclick="crewAuto400('${e.id}',this)">Back to automatic</button>` : ""}</div>` : ""}` : '<span style="opacity:.35">—</span>'}</td>   <!-- Block 400: automatic; Fable: "change" sets it by hand -->
     <td class="ck390"><input type="checkbox" id="pp-${e.id}" ${e.panel_prep ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Panel prep — laser-stripping from the warehouse page"></td>   <!-- Block 301 -->
     <td class="ck390"><input type="checkbox" id="fx-${e.id}" ${e.flex_hours ? "checked" : ""} style="width:20px;height:20px;cursor:pointer" title="Flexible hours — any hour, any day is a normal punch (no after-hours approval)"></td>   <!-- Block 389 -->
     <td>${(() => { const pinB = `<button class="b ${e.must_change_pin ? "grn" : ""}" onclick="arm(this,()=>resetPin('${e.id}',this))">${e.must_change_pin && e.temp_pin ? `Temp: ${e.temp_pin}` : (e.pin_hash ? "Reset PIN" : "No PIN yet")}</button>`;
@@ -9514,20 +9579,20 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   function addEmp(btn){
     // On success the page reloads and the new row's PIN button shows Temp: XXXX.
     post("/api/admin/employee", { add: true, first_name: v("np-fn"), last_name: v("np-ln"),
-      department: v("np-d"), role: v("np-r"),
-      lines: v("np-l") ? v("np-l").split(",").map(Number) : [] }, btn);
+      department: v("np-d"), role: v("np-r") }, btn);   // Block 400: line crew is automatic
   }
   function more390(id, btn){ var m = document.getElementById("mor390-" + id); if (!m) return; var o = m.classList.toggle("open"); btn.setAttribute("aria-expanded", o ? "true" : "false"); btn.textContent = o ? "Close" : "More"; }
-  function q389(k){ var d = document.getElementById("q389box"); if (!d) return; var T = { pp: "Panel prep — tick this for anyone who laser-strips panels. They get the Prep panels buttons (start, pause, finish) on the warehouse page for any cab. Admins can always do it.", fx: "Flexible hours — tick this for someone whose schedule is different from the shop’s, like a part-timer who starts at 5 AM. They clock in and out at any hour, any day, as a normal shift: no after-hours questions, no notices to admins, nothing to approve. If they forget to clock out, the clock still closes it and flags it for accounting. Tick or untick, then Save on that row." }; if (d.style.display !== "none" && d.dataset.k === k) { d.style.display = "none"; return; } d.dataset.k = k; d.textContent = T[k] || ""; d.style.display = "block"; }
+  function q389(k){ var d = document.getElementById("q389box"); if (!d) return; var T = { lc: "Line crew sets itself — every hour the board looks at where each Production person clocked in over the last 3 weeks. Their main line always counts; a second line counts once it is at least a quarter of their line time (8 hours or more). It decides who hears a line’s alerts (options signed off, a cab back for rework or a fix, a customer return), the finish dates when a whole crew is off, and the big Clock in button. Helping on another line for a day or two doesn’t change it. Nothing to type. Wrong for someone (say they covered another line for a couple of weeks)? Tap “change” and set it by hand — it holds until their punches agree, then it is automatic again.", pp: "Panel prep — tick this for anyone who laser-strips panels. They get the Prep panels buttons (start, pause, finish) on the warehouse page for any cab. Admins can always do it.", fx: "Flexible hours — tick this for someone whose schedule is different from the shop’s, like a part-timer who starts at 5 AM. They clock in and out at any hour, any day, as a normal shift: no after-hours questions, no notices to admins, nothing to approve. If they forget to clock out, the clock still closes it and flags it for accounting. Tick or untick, then Save on that row." }; if (d.style.display !== "none" && d.dataset.k === k) { d.style.display = "none"; return; } d.dataset.k = k; d.textContent = T[k] || ""; d.style.display = "block"; }
   function saveEmp(id, btn){
     // Block 183: the lines box only renders for Production rows — reading it
     // unconditionally threw for every other department and killed the Save
     // silently (found live: moving Body Shop -> manager did nothing).
-    const le183 = document.getElementById("l-"+id);
     const pp301 = document.getElementById("pp-"+id);
     const fx389 = document.getElementById("fx-"+id);
-    post("/api/admin/employee", { id, department: v("d-"+id), role: v("r-"+id), pay_type: v("p-"+id), panel_prep: pp301 ? pp301.checked : undefined, flex_hours: fx389 && fx389.checked !== fx389.defaultChecked ? fx389.checked : undefined, flex_was: fx389 ? fx389.defaultChecked : undefined,   // Block 301 · Block 389 (sent only when the box was changed here; flex_was = the box as the page drew it)
-      lines: le183 ? le183.value.split(",").map(s=>Number(s.trim())).filter(n=>n>0) : [] }, btn); }
+    post("/api/admin/employee", { id, department: v("d-"+id), role: v("r-"+id), pay_type: v("p-"+id), panel_prep: pp301 ? pp301.checked : undefined, flex_hours: fx389 && fx389.checked !== fx389.defaultChecked ? fx389.checked : undefined, flex_was: fx389 ? fx389.defaultChecked : undefined }, btn); }   // Block 301 · Block 389 (sent only when the box was changed here; flex_was = the box as the page drew it) · Block 400: no lines (automatic)
+  /* b400 */ function crewEdit400(id){ var d = document.getElementById("lce-" + id); if (!d) return; d.style.display = d.style.display === "none" ? "block" : "none"; if (d.style.display === "block") { var i = document.getElementById("lci-" + id); if (i) i.focus(); } }
+  function crewSet400(id, btn){ var i = document.getElementById("lci-" + id); post("/api/admin/crew-pin", { id: id, lines: (i ? i.value : "").split(",").map(function(x){ return Number(x.trim()); }).filter(function(n){ return n > 0; }) }, btn); }
+  function crewAuto400(id, btn){ post("/api/admin/crew-pin", { id: id, auto: true }, btn); } /* end400 */
   function setActive(id, to, btn){ post("/api/admin/employee", { id, active: to === "true" || to === true }, btn); }
   // Q114: reset now ISSUES a temp code (the old reset opened the Q68 hole).
   async function resetPin(id, btn){
@@ -9674,7 +9739,7 @@ const adminPage = (emps, tmpls, tplId, steps, toggles, cabs = [], nextUp = "", s
   // NOTE: no apostrophes or quotes in these comments — the old harness walkers (mgr_view, ready, t293, tcard)
   // tokenize the page template and a stray quote in a comment desyncs them.
   var DESC324 = {
-    people: "Everyone on the board. Add a person; set role, department, lines, pay type, panel-prep duty; reset a PIN; deactivate (never delete).",
+    people: "Everyone on the board. Add a person; set role, department, pay type, panel-prep duty; see each builder’s line crew (automatic); reset a PIN; deactivate (never delete).",
     channels117: "Per person: the mobile number on file and whether notices arrive by push and text. Every notice always lands in the bell regardless.",
     steps: "The build steps and hours for each cab family (pick the family) — add, rename, reorder, retire. Below them, that family's Upgrade options: exact Coyote text, hours, where each lands in the build, and the kit-only dropdowns the warehouse checks at crating.",
     supplies: "The supplies list Production, Body Shop, Build and Warehouse log from — add, rename, set the unit (each, ft, oz, pair…), reorder, retire; sort the write-ins. The report is linked inside.",   // Block 382
@@ -21796,7 +21861,7 @@ self.addEventListener("notificationclick", (e) => {
         db("product?select=part_number,family,photo_min&order=family,part_number"),
         // Q91: the shop calendar (upcoming overrides only) + the nudge times.
         db(`shop_calendar?select=cal_date,is_open,reason,paid_holiday,close_hhmm&cal_date=gte.${phxDate(Date.now() - 40 * 86400000)}&order=cal_date`).catch(() => []),   // Block 393: + paid / half day, last 40 days
-        db(`shop_setting?select=key,value&key=in.(nudge_mon,nudge_tue,nudge_wed,nudge_thu,nudge_fri)`).catch(() => []),
+        db(`shop_setting?select=key,value&key=in.(nudge_mon,nudge_tue,nudge_wed,nudge_thu,nudge_fri,crew_pin400)`).catch(() => []),   // Fable (Block 400): the hand-set line crews ride this read
         // Block 108: the after-hours SIGN-OFF queue.
         db(`after_hours_session?select=id,employee_id,line_id,approved_by,reason,plan,wrap_note,started_at,ended_at,confirmed_by&signed_off_by=is.null&declined_by=is.null&order=started_at.desc&limit=20`),
       ]);
@@ -21824,7 +21889,7 @@ self.addEventListener("notificationclick", (e) => {
       }
       const pickOrder = Object.keys(PICK_LIST_INFO).concat(Object.keys(plByKey).filter((k) => !(k in PICK_LIST_INFO)));
       const pickLists = pickOrder.filter((k) => plByKey[k]).map((k) => plByKey[k]);
-      const nudgeTimes = {}; for (const r of ntRows) nudgeTimes[r.key.replace("nudge_", "")] = r.value;
+      const nudgeTimes = {}; for (const r of ntRows) { if (r.key === "crew_pin400") { try { const o400 = JSON.parse(r.value) || {}; for (const e400 of emps) if (Array.isArray(o400[e400.id])) e400.pin400 = true; } catch (e4) {} continue; } nudgeTimes[r.key.replace("nudge_", "")] = r.value; }
       // Block 108 (owner-rep): the after-hours SIGN-OFF queue is an ADMIN
       // approval job — it lives here now, front and center under the title.
       const nmA108 = {}; for (const p of emps) nmA108[p.id] = `${p.first_name} ${p.last_name ? p.last_name[0] + "." : ""}`.trim();
@@ -21841,6 +21906,30 @@ self.addEventListener("notificationclick", (e) => {
     }
 
     // PEOPLE: department / role / usual lines / active + the C18 PIN reset.
+    // Fable audit: set a Production person's lines by hand ({id, lines:[2]}) or hand them back ({id, auto:true}). Admin only.
+    if (url.pathname === "/api/admin/crew-pin" && req.method === "POST") {
+      const [adminP, failP2] = await requireAdmin(); if (failP2) return failP2;
+      const pP = await body(req); if (!isUuid(pP.id)) return json(400, { ok: false, error: "That person reference isn't valid" });
+      const [[eP2], lnP, pinsP] = await Promise.all([db(`employee?select=id,first_name,department,active,lines&id=eq.${pP.id}`), db(`line?select=id,enabled`), crewPins400()]);
+      if (!eP2 || !eP2.active || eP2.department !== "Production") return json(400, { ok: false, error: "Line crew is only for active Production people" });
+      if (pP.auto === true) {
+        const was = pinsP[eP2.id] || null; delete pinsP[eP2.id]; await crewPinsSave400(pinsP);
+        logEvent("crew.pin_cleared", adminP, { employee_id: eP2.id, name: eP2.first_name, was });
+        await crewSync400("back to automatic"); return json(200, { ok: true, note: "Automatic again" });
+      }
+      const okL = new Set(lnP.filter((l) => l.enabled).map((l) => Number(l.id)));
+      const want = [...new Set((Array.isArray(pP.lines) ? pP.lines : []).map(Number).filter(Number.isInteger))];
+      if (!want.length || want.length > 3 || want.some((l) => !okL.has(l))) return json(400, { ok: false, error: `Type the line number(s), main line first — like 2 or 2,4. Lines open now: ${[...okL].sort((a, b) => a - b).join(", ")}` });
+      await db(`employee?id=eq.${eP2.id}`, { method: "PATCH", body: JSON.stringify({ lines: want }) });
+      pinsP[eP2.id] = want; await crewPinsSave400(pinsP);
+      logEvent("crew.pin_set", adminP, { employee_id: eP2.id, name: eP2.first_name, from: (eP2.lines || []).map(Number), to: want });
+      return json(200, { ok: true, note: "Set by hand" });
+    }
+    // Block 400: "Update now" for the automatic line crew (admin) — also what the tests call
+    if (url.pathname === "/api/admin/crew-sync" && req.method === "POST") {
+      const [adminC, failC] = await requireAdmin(); if (failC) return failC;
+      const r = await crewSync400("admin"); return json(200, { ok: !!r.ok, changed: r.changed || [], people: r.people || 0 });
+    }
     if (url.pathname === "/api/admin/employee" && req.method === "POST") {
       const [adminId, fail] = await requireAdmin(); if (fail) return fail;
       const p94 = await body(req);
@@ -21888,7 +21977,7 @@ self.addEventListener("notificationclick", (e) => {
       // the line roster (else a moved-to-Warehouse person keeps stale lines and
       // still receives that line's rework/fix-job alerts); Production keeps the
       // integer-filtered list.
-      if (department !== undefined) patch.lines = (department === "Production" && Array.isArray(lines)) ? lines.map(Number).filter(Number.isInteger) : [];
+      if (department !== undefined) { if (department !== "Production") patch.lines = []; else if (Array.isArray(lines)) patch.lines = lines.map(Number).filter(Number.isInteger); }   // Block 400: a Production save no longer wipes the automatic line crew (the page stopped sending it)
       else if (lines !== undefined) patch.lines = Array.isArray(lines) ? lines.map(Number).filter(Number.isInteger) : [];
       if (active !== undefined) patch.active = Boolean(active);
       // Block 200: hourly = on the Pay Worksheet; salary / na (owners) are
@@ -21901,6 +21990,7 @@ self.addEventListener("notificationclick", (e) => {
       const flexWas389 = flex_was === undefined ? null : Boolean(flex_was);
       if (flex_hours !== undefined) patch.flex_hours = Boolean(flex_hours);
       await db(`employee?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+      if (department !== undefined) void crewSync400("people save");   // Block 400: someone moved onto Production gets their line crew now, not in an hour · Fable: moved OFF → their hand-set lines are dropped now too
       if (panel_prep !== undefined) logEvent("employee.panel_prep", adminId, { employee_id: id, on: Boolean(panel_prep) });
       if (flex_hours !== undefined && flexWas389 !== Boolean(flex_hours)) logEvent("employee.flex_hours", adminId, { employee_id: id, on: Boolean(flex_hours), was: flexWas389 });
       // Deactivating someone still ON the clock used to leave their interval
