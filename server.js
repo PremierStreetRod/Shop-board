@@ -575,6 +575,113 @@ async function bdEodAsk387(empId) {
   const tasks = ts.filter((t) => t.state === "open" && jBy[t.job_id] && jBy[t.job_id].kind !== "shop" && !noted.has(t.id)).slice(0, 3).map((t) => ({ id: t.id, title: t.title, job: klNo385(jBy[t.job_id]) }));
   return tasks.length ? { tasks } : null;
 }
+// ===== Block 387d (Plan 104 §10b #10 + §11 note 1): CUSTOMER PROGRESS REPORT + SIGN-OFF SHEET (admins + accounting) =====
+const bdDay387 = (ms) => { const d = new Date(ms - 7 * 3600000); return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${d.getUTCMonth() + 1}/${d.getUTCDate()}`; };
+function bdRepLine387(reports, empBy) {   // the job page: what went to the customer, and when
+  const p = reports.filter((r) => r.kind === "progress"), so = reports.filter((r) => r.kind === "signoff");
+  if (!p.length && !so.length) return '<div class="bd-sm" style="margin-top:6px">Customer reports: none sent yet.</div>';
+  return `<div class="bd-sm" style="margin-top:6px">Customer reports: ${p.length ? `progress report sent ${bdDay387(new Date(p[0].made_at).getTime())} by ${bdEsc387(klName385(empBy[p[0].made_by]))}${p.length > 1 ? ` (${p.length} so far)` : ""}` : "no progress report sent yet"}${so.length ? ` · sign-off sheet printed ${bdDay387(new Date(so[0].made_at).getTime())}` : ""}</div>`;
+}
+const BD_PRINT_CSS387 = `*{box-sizing:border-box} body{margin:0;font-family:Georgia,'Times New Roman',serif;background:#f4f4f4;color:#1a1a1a}
+  .sheet{max-width:8.5in;margin:0 auto;background:#fff;padding:.7in .75in;min-height:11in}
+  .lh{border-bottom:4px solid #C8102E;padding-bottom:14px;margin-bottom:6px}.lh .co{font-family:system-ui,sans-serif;font-weight:900;font-size:26px;letter-spacing:.06em;color:#111}.lh .co span{color:#C8102E}
+  .lh .tag{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:.28em;color:#777;text-transform:uppercase;margin-top:2px}
+  h1{font-family:system-ui,sans-serif;font-size:21px;margin:18px 0 2px}h2{font-family:system-ui,sans-serif;font-size:15px;border-bottom:1px solid #ddd;padding-bottom:4px;margin:18px 0 8px;color:#222}
+  .meta{font-family:system-ui,sans-serif;color:#555;font-size:13px;margin-bottom:6px}.intro{font-size:14px;color:#333;line-height:1.55;margin:10px 0 14px;border-left:3px solid #C8102E;padding-left:12px}
+  .thanks{font-size:13px;font-style:italic;color:#555;margin-top:24px;border-top:3px solid #C8102E;padding-top:12px}
+  .ft{font-family:system-ui,sans-serif;font-size:10.5px;color:#999;border-top:1px solid #eee;padding-top:10px;margin-top:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .bar{font-family:system-ui,sans-serif;max-width:8.5in;margin:0 auto 10px;background:#1c1c1e;color:#fff;border-radius:0 0 12px 12px;padding:12px 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:14px}
+  .bar a{color:#8ec2f0}.bar button,.bar .btn{background:#2c2c2e;color:#fff;border:1px solid #3a3a3c;border-radius:10px;padding:9px 14px;font-weight:700;font-size:14px;cursor:pointer;text-decoration:none}
+  .bar .go{background:#C8102E;border-color:#C8102E}.bar .ok{background:#1f6f3a;border-color:#2a8a4a}.bar input{padding:7px;border-radius:8px;border:1px solid #555;background:#111;color:#fff}
+  .help{font-family:system-ui,sans-serif;max-width:8.5in;margin:0 auto 10px;background:#fff8e1;border:1px solid #e8d48a;border-radius:10px;padding:10px 14px;font-size:13px;color:#5c4a00}
+  @media print{ body{background:#fff} .sheet{max-width:none;padding:.5in .6in;min-height:0} .noprint{display:none!important} }`;
+const bdLetter387 = () => `<div class="lh"><div class="co">PREMIER <span>STREET ROD</span></div><div class="tag">Handcrafted Steel Bodies &middot; Lake Havasu City, Arizona</div></div>`;
+const bdFoot387 = (j) => `<div class="thanks">Thank you for trusting us with your build. Questions? We're happy to talk &mdash; <b>800-447-5000</b> or <b>info@premierstreetrod.com</b>.</div>
+  <div class="ft"><span>Premier Street Rod &middot; 1100 N Lake Havasu Ave, Lake Havasu City, AZ 86403 &middot; PremierStreetRod.com</span><span>${bdEsc387(klNo385(j))} &middot; ${bdDayLong387(Date.now())}</span></div>`;
+const bdDayLong387 = (ms) => new Date(ms - 7 * 3600000).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+function bdProgressPage387(me, D, photos, fromMs, toMs, lastP) {
+  const { j, phases } = D, empBy = D.empBy, tAll = Object.fromEntries(D.tasksAll.map((t) => [t.id, t]));
+  const inWin = (iso) => { const ms = new Date(iso).getTime(); return ms > fromMs && ms <= toMs; };
+  const pn = bdPhaseNow387(phases, j.current_phase_id), phName = Object.fromEntries(phases.map((p) => [p.id, p.name]));
+  const days = {}; const day = (iso) => { const k = phxDate(new Date(iso).getTime()); return (days[k] = days[k] || { done: [], notes: [], photos: [] }); };
+  for (const t of D.tasks) if (t.state === "done" && t.done_at && inWin(t.done_at)) day(t.done_at).done.push(t);
+  for (const n of D.jnotes || []) if (!n.internal && inWin(n.created_at)) day(n.created_at).notes.push({ id: n.id, note: n.note, at: n.created_at });   // internal notes never go to the customer
+  for (const n of D.tnotes || []) if (inWin(n.created_at)) day(n.created_at).notes.push({ id: n.id, note: n.note, at: n.created_at, task: (tAll[n.task_id] || {}).title || "" });
+  for (const ph of photos) if (inWin(ph.created_at)) day(ph.created_at).photos.push(ph);
+  const keys = Object.keys(days).sort();
+  const fmt = (k) => bdDayLong387(phxDayStart(k) + 12 * 3600000);
+  const period = fromMs > 0 ? `${bdDayLong387(fromMs)} &ndash; ${bdDayLong387(toMs)}` : `From the start of the build through ${bdDayLong387(toMs)}`;
+  const strip = !phases.length ? "" : `<h2>Where your build is</h2><div style="font-family:system-ui,sans-serif;font-size:14px;line-height:1.9">${phases.map((p, i) => {
+    const st = pn.i < 0 ? "ahead" : i < pn.i ? "past" : i === pn.i ? "now" : "ahead";
+    return `<div style="${st === "now" ? "font-weight:800;color:#C8102E" : st === "past" ? "color:#333" : "color:#999"}">${st === "past" ? "&#10003;" : st === "now" ? "&#9654;" : "&#9675;"} ${bdEsc387(p.name)}${st === "now" ? " &mdash; in the shop now" : ""}</div>`; }).join("")}</div>`;
+  const prevSent = (D.reports || []).filter((r) => r.kind === "progress");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Build Progress — ${bdEsc387(klNo385(j))}</title><style>${BD_PRINT_CSS387}
+  .day{margin:0 0 18px;break-inside:avoid-page}.steps{font-size:13.5px;line-height:1.6;color:#333;margin:4px 0}.steps b{font-family:system-ui,sans-serif;font-size:12px;letter-spacing:.08em;color:#888;text-transform:uppercase}
+  .note{font-size:13.5px;font-style:italic;color:#444;background:#faf7f2;border-left:3px solid #d9c9a3;padding:8px 12px;margin:8px 0;border-radius:0 6px 6px 0}
+  .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.shots img{width:100%;height:2.1in;object-fit:cover;border-radius:6px;border:1px solid #ddd}
+  .lo{font-family:system-ui,sans-serif;font-size:11px;background:#eee;border:1px solid #ccc;border-radius:8px;padding:3px 9px;cursor:pointer;margin:0 0 4px}
+  .off{opacity:.3;outline:2px dashed #cf7d7d;outline-offset:3px;border-radius:6px} .off .lo{background:#fbe9e9;border-color:#d9a0a0;color:#8f1622}
+  @media print{ .off{display:none!important} .shots img{height:2in} }</style></head><body>
+<div class="bar noprint"><a href="${bdUrl387(j)}">&#8592; ${bdEsc387(klNo385(j))}</a>
+  <form method="get" style="display:flex;gap:6px;align-items:center;margin-left:auto">Since <input type="date" name="since" value="${fromMs > 0 ? phxDate(fromMs) : ""}"><button>Show</button>${fromMs > 0 ? `<a class="btn" href="?all=1">Whole build</a>` : ""}</form>
+  <button class="go" onclick="window.print()">&#128424; Print / Save as PDF</button><button class="ok" id="sent387" onclick="bdSent387(this)">Mark as sent</button></div>
+<div class="help noprint">Everything since ${lastP && lastP.period_to && fromMs === new Date(lastP.period_to).getTime() ? `the last report (sent ${bdDay387(new Date(lastP.made_at).getTime())} by ${bdEsc387(klName385(empBy[lastP.made_by]))})` : fromMs > 0 ? "the date you picked" : "the start of the build"}. Tap <b>Leave off</b> on any note or photo the customer shouldn't see — it won't print — or <b>Fix wording</b> to tidy a note. Do that last, right before you print: reloading the page puts them back. Internal notes, hours and money are never on it. Save it as a PDF and send it, then tap <b>Mark as sent</b>: the next report starts from here.</div>
+<div class="sheet">${bdLetter387()}
+  <h1>Build Progress Report</h1>
+  <div class="meta"><b>${bdEsc387(klNo385(j))}</b>${j.customer ? ` &middot; ${bdEsc387(j.customer)}` : ""}${j.vehicle ? ` &middot; ${bdEsc387(j.vehicle)}` : ""}</div>
+  <div class="meta">${period}</div>
+  <div class="intro">An update on your build from our shop floor — where it stands, the work we've finished, our builders' notes and photos straight from the bench.</div>
+  ${strip}
+  ${keys.length ? `<h2>The work, day by day</h2>` + keys.map((k) => { const d = days[k];
+    return `<div class="day"><div style="font-family:system-ui,sans-serif;font-weight:800;font-size:14px;margin:12px 0 4px">${fmt(k)}</div>
+      ${d.done.length ? `<div class="steps"><b>Work completed</b><br>${d.done.map((t) => `${bdEsc387(t.title)}${t.phase_id && phName[t.phase_id] ? ` <span style="color:#999;font-size:12px">(${bdEsc387(phName[t.phase_id])})</span>` : ""}`).join(" &middot; ")}</div>` : ""}
+      ${d.notes.sort((a, b) => String(a.at).localeCompare(String(b.at))).map((n) => `<div data-lo="${n.id}"><div class="note">&ldquo;<span class="nt">${bdEsc387(n.note)}</span>&rdquo; &mdash; the build crew${n.task ? ` &middot; ${bdEsc387(n.task)}` : ""}</div><button class="lo noprint" onclick="bdLo387(this)">Leave off</button> <button class="lo noprint" onclick="bdEd387(this)">&#9998; Fix wording</button></div>`).join("")}
+      ${d.photos.length ? `<div class="shots">${d.photos.map((ph) => `<div data-lo="${ph.id}"><img src="/build/photo/${ph.id}" alt="build photo"><button class="lo noprint" onclick="bdLo387(this)">Leave off</button></div>`).join("")}</div>` : ""}</div>`; }).join("")
+    : `<div class="steps" style="margin-top:14px">No new work has been logged ${fromMs > 0 ? "since the last report" : "yet"} — check back soon.</div>`}
+  ${bdFoot387(j)}</div>
+${prevSent.length ? `<div class="help noprint" style="background:#f2f6fb;border-color:#c9d8ec;color:#234">Sent before: ${prevSent.slice(0, 12).map((r, i) => `${bdDay387(new Date(r.made_at).getTime())} by ${bdEsc387(klName385(empBy[r.made_by]))}${r.period_to ? ` (through ${bdDay387(new Date(r.period_to).getTime())})` : ""}${i === 0 ? ` <a href="#" onclick="bdUnsent387('${r.id}');return false" style="color:#8f1622">undo</a>` : ""}`).join(" · ")}</div>` : ""}
+<script>
+  /* Fable audit: tidy a note's wording for the customer — changes THIS printout only; the crew's own note in the Shop Board is untouched */
+  function bdEd387(b){ var s = b.closest("[data-lo]").querySelector(".nt"), t = prompt("Fix the wording for the customer (this printout only — the crew's note itself isn't changed):", s.textContent); if (t === null) return; if (!t.trim()) { alert("To drop it, use Leave off."); return; } s.textContent = t.trim().slice(0, 1000); }
+  function bdLo387(b){ var w = b.closest("[data-lo]"); w.classList.toggle("off"); b.textContent = w.classList.contains("off") ? "Left off \u2014 put back" : "Leave off"; }
+  function bdPost387(body, btn){ if (btn) btn.disabled = true; return fetch("/api/bjob/report", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(function(r){ return r.json(); }).catch(function(){ return { ok: false, error: "Network hiccup — try again" }; }).then(function(r){ if (!r.ok) { if (btn) btn.disabled = false; alert(r.error || "Didn't save"); } return r; }); }
+  function bdSent387(btn){ if (!confirm("Mark this report as sent to the customer? The next report will start from here.")) return;
+    var off = [].map.call(document.querySelectorAll("[data-lo].off"), function(e){ return e.getAttribute("data-lo"); });
+    bdPost387({ job_id: "${j.id}", kind: "progress", from: ${fromMs}, to: ${toMs}, left_out: off }, btn).then(function(r){ if (r.ok) location.href = "${bdUrl387(j)}/progress"; }); }
+  function bdUnsent387(id){ if (confirm("Undo the last 'sent'? The next report goes back to starting where that one started.")) bdPost387({ id: id, action: "void" }).then(function(r){ if (r.ok) location.href = "${bdUrl387(j)}/progress"; }); }
+</script></body></html>`;
+}
+function bdSignoffPage387(me, D) {
+  const { j, phases } = D, tasks = D.tasks.filter((t) => t.state !== "planned"), planned = D.tasks.filter((t) => t.state === "planned");
+  const open = tasks.filter((t) => t.state !== "done"), loose = tasks.filter((t) => !t.phase_id || !phases.some((p) => p.id === t.phase_id));
+  const box = '<span style="display:inline-block;width:15px;height:15px;border:1.5px solid #333;border-radius:3px;vertical-align:-2px;margin-right:8px"></span>';
+  const line = (t) => `<div style="padding:5px 0;border-bottom:1px solid #eee;font-size:14px;break-inside:avoid">${box}${bdEsc387(t.title)}</div>`;
+  const group = (name, ts) => ts.length ? `<div style="break-inside:avoid-page"><h2>${bdEsc387(name)}</h2>${ts.map(line).join("")}</div>` : "";
+  const chg = (D.changes || []);
+  const sig = (who) => `<div style="display:grid;grid-template-columns:2fr 2fr 1fr;gap:18px;margin-top:26px;font-family:system-ui,sans-serif;font-size:11px;color:#666">
+    <div style="border-top:1px solid #333;padding-top:4px">${who} — printed name</div><div style="border-top:1px solid #333;padding-top:4px">Signature</div><div style="border-top:1px solid #333;padding-top:4px">Date</div></div>`;
+  const printed = (D.reports || []).filter((r) => r.kind === "signoff");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Build Sign-Off — ${bdEsc387(klNo385(j))}</title><style>${BD_PRINT_CSS387}</style></head><body>
+<div class="bar noprint"><a href="${bdUrl387(j)}">&#8592; ${bdEsc387(klNo385(j))}</a><span style="margin-left:auto"></span><button class="go" id="pr387" onclick="bdPrint387(this)">&#128424; Print sign-off sheet</button></div>
+${open.length || planned.length ? `<div class="help noprint">${open.length ? `<b>${open.length} task${open.length === 1 ? " isn't" : "s aren't"} marked done yet</b> (${open.slice(0, 6).map((t) => bdEsc387(t.title)).join(", ")}${open.length > 6 ? " …" : ""}) — they still print, so you can walk them with the customer. ` : ""}${planned.length ? `${planned.length} planned task${planned.length === 1 ? " was" : "s were"} never put on the Kill List — left off this sheet.` : ""}</div>` : ""}
+<div class="sheet">${bdLetter387()}
+  <h1>Build Sign-Off</h1>
+  <div class="meta"><b>${bdEsc387(klNo385(j))}</b>${j.customer ? ` &middot; ${bdEsc387(j.customer)}` : ""}${j.vehicle ? ` &middot; ${bdEsc387(j.vehicle)}` : ""}${j.coyote_order ? ` &middot; Order ${bdEsc387(j.coyote_order)}` : ""}${j.delivery_method ? ` &middot; Leaves by: ${bdEsc387(j.delivery_method)}` : ""}</div>
+  <div class="intro">Let's walk through your finished build together. Check off each item as we go over it; anything you'd like us to look at goes in the notes at the end.</div>
+  ${phases.map((p) => group(p.name, tasks.filter((t) => t.phase_id === p.id))).join("")}${group(phases.length ? "Other work" : "The work", loose)}
+  ${chg.length ? `<div style="break-inside:avoid-page"><h2>Changes made along the way</h2>${chg.map((c) => `<div style="padding:5px 0;border-bottom:1px solid #eee;font-size:14px">${box}${bdEsc387(c.what)}${c.approved_how ? `<div style="font-family:system-ui,sans-serif;font-size:11.5px;color:#777;margin-left:23px">Approved by ${(BD_HOW387[c.approved_how] || c.approved_how).toLowerCase().replace("company approved", "the company")}${c.approved_who ? ` — ${bdEsc387(c.approved_who)}` : ""}${c.approved_on ? `, ${String(c.approved_on).slice(5, 10).replace("-", "/")}` : ""}</div>` : ""}</div>`).join("")}</div>` : ""}
+  <div style="break-inside:avoid-page"><h2>Notes / anything to look at</h2>${[1, 2, 3, 4].map(() => '<div style="border-bottom:1px solid #bbb;height:28px"></div>').join("")}
+  <h2 style="margin-top:26px">Sign-off</h2><div style="font-size:13.5px;color:#333">I have walked through the build above and accept the work as described${chg.length ? ", including the changes listed" : ""}.</div>
+  ${sig("Customer")}${sig("Premier Street Rod")}</div>
+  ${bdFoot387(j)}</div>
+${printed.length ? `<div class="help noprint" style="background:#f2f6fb;border-color:#c9d8ec;color:#234">Printed before: ${printed.slice(0, 12).map((r) => `${bdDay387(new Date(r.made_at).getTime())} by ${bdEsc387(klName385(D.empBy[r.made_by]))}`).join(" · ")}</div>` : ""}
+<script>
+  function bdPrint387(btn){ btn.disabled = true; var go = function(){ btn.disabled = false; window.print(); };
+    fetch("/api/bjob/report", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ job_id: "${j.id}", kind: "signoff" }) }).then(go, go); }
+</script></body></html>`;
+}
 const BD_FIRST_NO387 = 4319;   // Block 387c (Daniel 12/4 10:42 "i dont like the j- number starts at 0001 … how about 4319")
 const BD_HOW387 = { phone: "Phone", email: "Email", in_person: "In person", company: "Company approved" };   // Block 387c: how the customer approved a change
 const bdCanGot387 = (me, m) => Boolean(me && (bdMoney387(me) || (me.role === "manager" && ["Build", "Warehouse"].includes(me.department)) || (m && m.reported_by === me.id)));   // who can mark a missing part "Got it"
@@ -694,7 +801,7 @@ function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
 async function bdJobData387(no) {
   const n = bdNoNum387(no); if (n == null) return null;
   const [j] = await db(`kill_job?select=*&job_no=eq.${n}`); if (!j || j.kind === "shop") return null;
-  const [phases, tasks, plib, tlib, delivery, cabs, emps, jnotes, missing, changes] = await Promise.all([
+  const [phases, tasks, plib, tlib, delivery, cabs, emps, jnotes, missing, changes, reports] = await Promise.all([
     db(`job_phase?select=*&job_id=eq.${j.id}&removed=is.false&order=sort.asc,created_at.asc`),
     dbAll252(`kill_task?select=id,title,state,est_hours,phase_id,lib_id,sort,depts,mgr_depts,people,created_at,done_at,done_by&job_id=eq.${j.id}&order=sort.asc,created_at.asc,id.asc`),
     db(`build_phase_lib?select=id,name,sort&retired=is.false&order=sort.asc,id.asc`).catch(() => []),
@@ -704,13 +811,14 @@ async function bdJobData387(no) {
     db(`employee?select=id,first_name,last_name,department,active,role&order=first_name.asc`),
     dbAll252(`job_note?select=*&job_id=eq.${j.id}&hidden=is.false&order=created_at.desc,id.asc`).catch(() => []),   // Block 387c
     db(`job_missing_part?select=*&job_id=eq.${j.id}&got_at=is.null&order=reported_at.desc&limit=500`).catch(() => []),   // Fable audit: only the open ones are shown — don't read years of got parts
-    db(`job_change?select=*&job_id=eq.${j.id}&voided=is.false&order=added_at.asc&limit=500`).catch(() => [])]);
+    db(`job_change?select=*&job_id=eq.${j.id}&voided=is.false&order=added_at.asc&limit=500`).catch(() => []),
+    db(`job_report?select=*&job_id=eq.${j.id}&voided=is.false&order=made_at.desc&limit=200`).catch(() => [])]);   // Block 387d: progress reports sent + sign-off sheets printed
   const live = tasks.filter((t) => !["cancelled", "declined"].includes(t.state));
   const ids = live.map((t) => t.id);
   const [steps, hrs, tnotes] = await Promise.all([ids.length ? klIn385(`kill_step?select=task_id,checked_at&cancelled=is.false&task_id=in.(`, ids, `&order=id.asc`) : [], ids.length ? klHours385({ taskIds: ids }, 0, Date.now() + 60000) : [],
     ids.length ? klIn385(`kill_note?select=id,task_id,author_id,note,created_at&hidden=is.false&task_id=in.(`, ids, `&order=created_at.asc,id.asc`) : []]);   // Block 387c: the task notes feed the job's daily log
   j._orders = cabs.map((c) => String(c.order_number));
-  return { j, phases, tasks: live, tasksAll: tasks, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs, jnotes, missing, changes, tnotes };
+  return { j, phases, tasks: live, tasksAll: tasks, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs, jnotes, missing, changes, tnotes, reports };
 }
 function bdJobPage387(me, D, on) {
   const { j, phases, plib, tlib, cabs, empBy, steps, hrs } = D;
@@ -763,8 +871,9 @@ function bdJobPage387(me, D, on) {
         ${pn.n ? `<span class="bd-chip">${pn.cur ? `Now in: ${bdEsc387(pn.cur.name)} (${pn.i + 1} of ${pn.n})` : "Not started"}</span>` : ""}${j.reopened_at ? `<span class="bd-chip or">Reopened ${phxDate(new Date(j.reopened_at).getTime()).slice(5).replace("-", "/")}${j.reopen_reason ? `: ${bdEsc387(j.reopen_reason)}` : ""}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span>${tasks.some((t) => t.state === "planned") ? `<span class="bd-chip">${tasks.filter((t) => t.state === "planned").length} planned · not on the Kill List yet</span>` : ""}</div>
       <div class="bd-sm" style="margin-top:4px">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}${cabs.length ? ` · our cab: ${cabs.map((c) => `<a href="/order/${encodeURIComponent(c.order_number)}" style="color:#5eaeff">${bdEsc387(c.order_number)}${c.cab_number ? ` (#${bdEsc387(c.cab_number)})` : ""}</a>`).join(", ")}` : ""}
         ${money && (j.coyote_order || j.coyote_customer) ? ` · Coyote ${j.coyote_order ? `order ${bdEsc387(j.coyote_order)}` : ""}${j.coyote_customer ? ` · customer ${bdEsc387(j.coyote_customer)}` : ""}` : ""}${money && tasks.length ? ` · est ${sumEst(tasks)} h · ${sumH(tasks)} h worked` : ""}</div></div>
-    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a>${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="var r=prompt('Reopen this job — why is it coming back? (optional)','');if(r!==null)bdPost('/api/bjob/job',{id:'${j.id}',action:'open',reason:r},this)">Reopen</button>`}
+    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a><a class="bd-a" href="${bdUrl387(j)}/progress">Progress report</a><a class="bd-a" href="${bdUrl387(j)}/signoff">Sign-off sheet</a>${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="var r=prompt('Reopen this job — why is it coming back? (optional)','');if(r!==null)bdPost('/api/bjob/job',{id:'${j.id}',action:'open',reason:r},this)">Reopen</button>`}
       ${j.status !== "cancelled" && !tasks.some((t) => hBy[t.id]) ? `<button class="b" onclick="if(confirm('Cancel this job? Its open tasks come off the Kill List.'))bdPost('/api/bjob/job',{id:'${j.id}',action:'cancel'},this)">Cancel job</button>` : ""}</div>` : ""}</div>
+    ${money ? bdRepLine387(D.reports || [], empBy) : ""}
     ${money && j.notes ? `<div style="margin-top:8px;white-space:pre-wrap">${bdEsc387(j.notes)}</div>` : ""}
     ${ed ? `<details class="bd-d noprint" style="margin-top:8px"><summary>Edit job details</summary><div style="margin-top:10px">${bdJobForm387(j, D.delivery, 0)}</div></details>` : ""}</div>`;
   const addPhases = !ed ? "" : `<details class="bd-c bd-d noprint"${phases.length ? "" : " open"}><summary>+ Add phases</summary>
@@ -22680,7 +22789,7 @@ self.addEventListener("notificationclick", (e) => {
       const jobB = async (id) => { if (!isUuid(id)) return null; const [j] = await db(`kill_job?select=*&id=eq.${id}`); return j && j.kind !== "shop" ? j : null; };
       const nextNoB = async () => { const [m] = await db(`kill_job?select=job_no&order=job_no.desc&limit=1`); return Math.max((m ? Number(m.job_no) || 0 : 0) + 1, BD_FIRST_NO387); };   // Block 387c (Daniel 12/4 10:42): numbering starts at J-4319, not J-0001
       // ===== Block 387b: job time, the daily sheet, billing (admins + Kailey — edB) =====
-      if ((url.pathname === "/build/billing" || url.pathname === "/build/daily" || url.pathname === "/build/daily.csv" || /^\/build\/[^/]+\/(time|bill|bill\.csv)$/.test(url.pathname)) && req.method === "GET") {
+      if ((url.pathname === "/build/billing" || url.pathname === "/build/daily" || url.pathname === "/build/daily.csv" || /^\/build\/[^/]+\/(time|bill|bill\.csv|progress|signoff)$/.test(url.pathname) || /^\/build\/photo\/[^/]+$/.test(url.pathname)) && req.method === "GET") {
         if (!edB) { res.writeHead(302, { Location: "/build" }); return res.end(); }
         if (url.pathname === "/build/billing") return send(200, "text/html; charset=utf-8", bdBillListPage387(meB, await bdBillListData387(), onB));
         if (url.pathname === "/build/daily" || url.pathname === "/build/daily.csv") {
@@ -22694,8 +22803,26 @@ self.addEventListener("notificationclick", (e) => {
           }
           return send(200, "text/html; charset=utf-8", bdDailyPage387(meB, Dd, onB));
         }
-        const mB = /^\/build\/([^/]+)\/(time|bill|bill\.csv)$/.exec(url.pathname); let noB2 = ""; try { noB2 = decodeURIComponent(mB[1]); } catch (eB2) { noB2 = ""; }
+        if (url.pathname.startsWith("/build/photo/")) {   // Block 387d: a build task's photo for the customer report (admins + accounting — works with the Kill List switch either way)
+          const pid = url.pathname.slice("/build/photo/".length); if (!isUuid(pid)) { res.writeHead(404); return res.end(); }
+          const [p] = await db(`kill_photo?select=id,task_id,storage_path,hidden&id=eq.${pid}`); const [tP] = p ? await db(`kill_task?select=job_id&id=eq.${p.task_id}`) : [];
+          if (!p || p.hidden || !tP || !(await jobB(tP.job_id))) { res.writeHead(404); return res.end(); }
+          const r = await fetch(`${SUPABASE_URL}/storage/v1/object/cab-photos/${p.storage_path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+          if (!r.ok) { res.writeHead(404); return res.end(); }
+          res.writeHead(200, { "content-type": r.headers.get("content-type") || "image/jpeg", "cache-control": "private, max-age=86400" });
+          return res.end(Buffer.from(await r.arrayBuffer()));
+        }
+        const mB = /^\/build\/([^/]+)\/(time|bill|bill\.csv|progress|signoff)$/.exec(url.pathname); let noB2 = ""; try { noB2 = decodeURIComponent(mB[1]); } catch (eB2) { noB2 = ""; }
         const D = await bdJobData387(noB2); if (!D) { res.writeHead(302, { Location: "/build" }); return res.end(); }
+        if (mB[2] === "progress") {   // Block 387d: since the last report sent (or a picked date, or the whole build)
+          const lastP = (D.reports || []).find((r) => r.kind === "progress" && r.period_to), sq = String(url.searchParams.get("since") || "");
+          const fromMs = url.searchParams.get("all") === "1" ? 0 : /^\d{4}-\d{2}-\d{2}$/.test(sq) ? phxDayStart(sq) : lastP ? new Date(lastP.period_to).getTime() : 0, toMs = Date.now();
+          const ids = D.tasks.map((t) => t.id);   // Fable audit: live tasks only — a cancelled task's photos stay off the customer's report (its notes already did)
+          const photos = ids.length ? await klIn385(`kill_photo?select=id,task_id,created_at&hidden=is.false&task_id=in.(`, ids, `&created_at=gt.${new Date(fromMs).toISOString()}&order=created_at.asc,id.asc`) : [];
+          logEvent("build.report_viewed", meB.id, { job_id: D.j.id, kind: "progress", from: fromMs ? new Date(fromMs).toISOString() : null });
+          return send(200, "text/html; charset=utf-8", bdProgressPage387(meB, D, photos, fromMs, toMs, lastP));
+        }
+        if (mB[2] === "signoff") return send(200, "text/html; charset=utf-8", bdSignoffPage387(meB, D));
         D.tasks = D.tasksAll;   // Fable audit: time on a task that was later cancelled is still time on the job (it was missing from the page but counted on the bill)
         if (mB[2] === "time") {
           const dOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")), tdy = phxDate(Date.now());
@@ -22960,6 +23087,21 @@ self.addEventListener("notificationclick", (e) => {
         const ph = await phaseOfB(j0.id, b.phase_id); if (ph === undefined) return json(400, { ok: false, error: "That phase isn't on this job" });
         const title = String(b.title || "").trim().slice(0, 140); if (!title) return json(400, { ok: false, error: "Type the task" });
         await newTasksB(j0, [{ title, est: estB(b.est_hours), phase_id: ph ? ph.id : null }]);
+        return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/report" && req.method === "POST") {   // Block 387d: a progress report marked sent / a sign-off sheet printed (admins + accounting — the gate above)
+        const b = await body(req);
+        if (b.action === "void") {
+          if (!isUuid(b.id)) return json(400, { ok: false, error: "Which report?" }); const [r] = await db(`job_report?select=*&id=eq.${b.id}&voided=is.false`); if (!r) return json(404, { ok: false, error: "That isn't there anymore — reload" });
+          await db(`job_report?id=eq.${r.id}`, { method: "PATCH", body: JSON.stringify({ voided: true }) }); logEvent("build.report_unsent", meB.id, { job_id: r.job_id, report_id: r.id, kind: r.kind }); return json(200, { ok: true });
+        }
+        const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const kind = b.kind === "signoff" ? "signoff" : b.kind === "progress" ? "progress" : ""; if (!kind) return json(400, { ok: false, error: "Which report?" });
+        const nowMs = Date.now(), to = Math.min(Number(b.to) || nowMs, nowMs), from = Math.max(0, Number(b.from) || 0);
+        if (kind === "progress" && !(to > from)) return json(400, { ok: false, error: "That report doesn't cover any time" });
+        const left = [...new Set(klArr385(b.left_out).filter(isUuid))].slice(0, 500);
+        await db("job_report", { method: "POST", body: JSON.stringify({ job_id: j0.id, kind, period_from: kind === "progress" && from ? new Date(from).toISOString() : null, period_to: kind === "progress" ? new Date(to).toISOString() : null, left_out: kind === "progress" ? left : [], made_by: meB.id }) });
+        logEvent(kind === "progress" ? "build.report_sent" : "build.signoff_printed", meB.id, { job_id: j0.id, title: j0.title, ...(kind === "progress" ? { from: from ? new Date(from).toISOString() : null, to: new Date(to).toISOString(), left_out: left.length } : {}) });
         return json(200, { ok: true });
       }
       // ===== Block 387c: ON THE FLOOR — job notes · missing parts · changes (Plan 104 §10b #8 #12, §11 note 3) =====
