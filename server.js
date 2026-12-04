@@ -538,7 +538,7 @@ function klPage385(me, mode, on) {
   ${nav196(me)}
   ${!on ? `<div style="background:#2a2200;border:1px solid #7a5900;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#ffd60a;font-weight:700">The Kill List switch is OFF — only admins see this. Load tasks now; the crew sees them when it's turned on (Admin console → Features).</div>` : ""}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:6px 0">&#9889; Kill List${adm ? "" : ` <span style="opacity:.6;font-size:.6em;font-weight:400">— ${klEsc385(me.first_name)}</span>`}</h2>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${adm ? `<button class="kl-b kl-dn" data-new="task">+ New task</button>${acct ? `<a class="kl-b" href="/build" style="text-decoration:none">Build jobs</a>` : ""}${acct ? `<a class="kl-b" href="/killlist/labor" style="text-decoration:none">Labor by job</a>` : ""}` : `<button class="kl-b" data-new="req">+ Request a task</button>${isAdm || klMgr385(me) ? `<a class="kl-b" href="/killlist" style="text-decoration:none">Manage</a>` : ""}`}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${adm ? `<button class="kl-b kl-dn" data-new="task">+ New task</button>${acct ? `<a class="kl-b" href="/build" style="text-decoration:none">Build jobs</a>` : ""}${acct ? `<a class="kl-b" href="/build/billing" style="text-decoration:none">Build billing</a>` : ""}` : `<button class="kl-b" data-new="req">+ Request a task</button>${isAdm || klMgr385(me) ? `<a class="kl-b" href="/killlist" style="text-decoration:none">Manage</a>` : ""}`}</div></div>
   <div id="kl-me"></div>
   <div id="kl385app" data-mode="${adm ? "admin" : "staff"}" data-me="${klEsc385(me.id)}">
     <div class="kl-tabs" id="kl-tabs">${tabs.map(([k, l]) => `<button class="kl-tab" data-tab="${k}">${l}</button>`).join("")}</div>
@@ -571,7 +571,9 @@ const BD_STATUS387 = { open: "In the shop", hold: "On hold", done: "Finished", c
 const bdNoNum387 = (s) => { const m = /^\s*(?:j\s*-?\s*)?(\d{1,9})\s*$/i.exec(String(s == null ? "" : s)); return m ? Number(m[1]) : null; };   // "J-8030", "j8030", "8030" → 8030
 const bdEsc387 = klEsc385;
 const bdUrl387 = (j) => `/build/${encodeURIComponent(klNo385(j))}`;
-function bdPhaseNow387(phases) { const live = phases.filter((p) => !p.removed).sort((a, b) => Number(a.sort) - Number(b.sort)); const i = live.findIndex((p) => !p.done_at); return { n: live.length, i: i < 0 ? live.length : i, cur: i < 0 ? null : live[i] }; }
+function bdPhaseNow387(phases, curId) {   // Block 387b (Daniel 12/4 09:35): the phase the job is IN now — set by Ross, never "completed"
+  const live = phases.filter((p) => !p.removed).sort((a, b) => Number(a.sort) - Number(b.sort)); const i = curId ? live.findIndex((p) => p.id === curId) : -1;
+  return { n: live.length, i, cur: i < 0 ? null : live[i] }; }
 function bdShell387(me, title, inner, on) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
@@ -582,7 +584,10 @@ function bdShell387(me, title, inner, on) {
   .bd-chip{display:inline-block;border:1px solid #3a3a3c;border-radius:999px;padding:2px 10px;font-size:.8rem;color:#d1d1d6;margin:0 4px 4px 0;white-space:nowrap}
   .bd-chip.ok{border-color:#1f6f3a;color:#30d158}.bd-chip.or{border-color:#7a5900;color:#ffd60a}
   .bd-in{background:#111;color:#fff;border:1px solid #3a3a3c;border-radius:8px;padding:8px 10px;font-size:16px;box-sizing:border-box}
-  .bd-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.bd-g label{display:block;font-size:.8rem;color:#a1a1a6;margin-bottom:3px}.bd-g .bd-in{width:100%}
+  .bd-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 10px;align-items:end}.bd-g>div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+  .bd-g label{display:block;font-size:.8rem;color:#a1a1a6;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bd-g .bd-in{width:100%;box-sizing:border-box}
+  .bd-g>div[style*="1/-1"] label{white-space:normal}
+  .bd-g input.bd-in,.bd-g select.bd-in{height:40px;padding-top:0;padding-bottom:0}   /* Block 387b (Daniel 12/4 10:27): every box the same height, one-line labels — the fields line up */
   table.bd-t{width:100%;border-collapse:collapse}table.bd-t th{text-align:left;font-size:.78rem;color:#8e8e93;font-weight:600;padding:6px 6px;border-bottom:1px solid #2c2c2e}
   table.bd-t td{padding:8px 6px;border-bottom:1px solid #2c2c2e;vertical-align:top}table.bd-t tr:last-child td{border-bottom:0}
   .bd-ph{border:1px solid #2c2c2e;border-radius:12px;margin:0 0 10px;overflow:hidden}.bd-ph>.bd-phh{background:#232325;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -591,6 +596,8 @@ function bdShell387(me, title, inner, on) {
   .bd-lib{max-height:340px;overflow:auto;border:1px solid #2c2c2e;border-radius:10px;padding:6px 10px;margin:8px 0;background:#111}.bd-lib label{display:flex;gap:8px;align-items:center;padding:5px 0;font-size:.95rem}
   .bd-lib input{width:20px;height:20px}.bd-att{font-size:1.05rem;font-weight:700;padding:12px 18px;border-radius:12px;border:2px solid #0a84ff;background:#0a2a4d;color:#fff;cursor:pointer}
   details.bd-d>summary{cursor:pointer;color:#5eaeff;font-weight:600;padding:4px 0}
+  .wrap button.b{background:#2c2c2e;color:#fff;border:1px solid #3a3a3c;border-radius:10px;padding:8px 14px;font-size:.95rem;cursor:pointer;min-height:38px}.wrap button.b:disabled{opacity:.5}
+  .wrap button.b.go{background:#1f6f3a;border-color:#2a8a4a;color:#fff;font-weight:700;padding:10px 18px;font-size:1rem}   /* Fable audit (Daniel 12/4 10:08: "the create the job button looks terrible and is impossible to read") */
   a.bd-a{display:inline-block;padding:8px 14px;border:1px solid #3a3a3c;border-radius:10px;background:#2c2c2e;color:#fff;text-decoration:none;font-size:.95rem}a.bd-a.on{background:#0a84ff;border-color:#0a84ff}
   @media print{.noprint{display:none!important}body{background:#fff;color:#000}}
 </style></head>
@@ -619,18 +626,18 @@ function bdJobForm387(j, delivery, nextNo) {
   const dm = (j && j.delivery_method) || "";
   const dels = [...new Set([...delivery, ...(dm && !delivery.includes(dm) ? [dm] : [])])];
   return `<div class="bd-g">
-    <div><label>J-number (match Coyote — e.g. J-8030)</label><input class="bd-in" id="bf-no" value="${j ? bdEsc387(klNo385(j)) : `J-${String(nextNo).padStart(4, "0")}`}" maxlength="12"></div>
+    <div><label title="Match Coyote — J- plus Coyote's number, e.g. J-8030">J-number (match Coyote)</label><input class="bd-in" id="bf-no" value="${j ? bdEsc387(klNo385(j)) : `J-${String(nextNo).padStart(4, "0")}`}" maxlength="12"></div>
     <div><label>Customer</label><input class="bd-in" id="bf-cust" value="${v("customer")}" maxlength="120"></div>
     <div><label>Vehicle</label><input class="bd-in" id="bf-veh" value="${v("vehicle")}" maxlength="120" placeholder="1967 Chevy C10"></div>
     <div><label>Kind</label><select class="bd-in" id="bf-kind">${kinds}</select></div>
     <div><label>Coyote customer #</label><input class="bd-in" id="bf-ccust" value="${v("coyote_customer")}" maxlength="40"></div>
     <div><label>Coyote order #</label><input class="bd-in" id="bf-cord" value="${v("coyote_order")}" maxlength="40"></div>
     <div><label>How it leaves when finished</label><select class="bd-in" id="bf-del"><option value="">— pick later —</option>${dels.map((d) => `<option${d === dm ? " selected" : ""}>${bdEsc387(d)}</option>`).join("")}</select></div>
-    <div><label>Our production cab (order #, optional)</label><input class="bd-in" id="bf-cabs" value="${bdEsc387(cabs)}" maxlength="200" placeholder="23979 — more than one: 23979, 24001"></div>
+    <div><label title="Our production cab order #, optional — more than one: 23979, 24001">Our cab order # (optional)</label><input class="bd-in" id="bf-cabs" value="${bdEsc387(cabs)}" maxlength="200" placeholder="e.g. 23979, 24001"></div>
     <div style="grid-column:1/-1"><label>Job name (blank = Customer — Vehicle)</label><input class="bd-in" id="bf-title" value="${v("title")}" maxlength="140"></div>
     <div style="grid-column:1/-1"><label>Notes (admins + accounting only — the crew doesn't see these)</label><textarea class="bd-in" id="bf-notes" rows="2" maxlength="2000" style="width:100%">${v("notes")}</textarea></div>
   </div>
-  <div style="margin-top:10px"><button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdPost('/api/bjob/job',{id:${j ? `'${j.id}'` : "null"},no:bdV('bf-no'),customer:bdV('bf-cust'),vehicle:bdV('bf-veh'),kind:bdV('bf-kind'),coyote_customer:bdV('bf-ccust'),coyote_order:bdV('bf-cord'),delivery_method:bdV('bf-del'),cabs:bdV('bf-cabs').split(',').map(function(x){return x.trim();}).filter(Boolean),title:bdV('bf-title'),notes:bdV('bf-notes')},this${j ? "" : ",function(r){location.href=r.url;}"})">${j ? "Save changes" : "Create the job"}</button></div>`;
+  <div style="margin-top:10px"><button class="b go" onclick="bdPost('/api/bjob/job',{id:${j ? `'${j.id}'` : "null"},no:bdV('bf-no'),customer:bdV('bf-cust'),vehicle:bdV('bf-veh'),kind:bdV('bf-kind'),coyote_customer:bdV('bf-ccust'),coyote_order:bdV('bf-cord'),delivery_method:bdV('bf-del'),cabs:bdV('bf-cabs').split(',').map(function(x){return x.trim();}).filter(Boolean),title:bdV('bf-title'),notes:bdV('bf-notes')},this${j ? "" : ",function(r){location.href=r.url;}"})">${j ? "Save changes" : "Create the job"}</button></div>`;
 }
 async function bdListData387(st, q) {
   // Fable audit: the jobs first, then ONLY the shown jobs' phases + tasks (was: every task of every job ever, 1,000 rows at a time — a full build is ~370 tasks)
@@ -642,8 +649,8 @@ async function bdListData387(st, q) {
   jl = jl.slice(0, 200);
   if (jl.length) [phases, tasks] = await Promise.all([klIn385(`job_phase?select=id,job_id,name,sort,done_at,removed&removed=is.false&job_id=in.(`, jl.map((j) => j.id), `&order=sort.asc,id.asc`).catch(() => []),
     klIn385(`kill_task?select=id,job_id,state&job_id=in.(`, jl.map((j) => j.id), `&order=id.asc`)]);
-  return jl.map((j) => { const ts = tasks.filter((t) => t.job_id === j.id && !["cancelled", "declined"].includes(t.state)); const pn = bdPhaseNow387(phases.filter((p) => p.job_id === j.id));
-    return { j, tasks: ts.length, done: ts.filter((t) => t.state === "done").length, phase: pn }; });
+  return jl.map((j) => { const ts = tasks.filter((t) => t.job_id === j.id && !["cancelled", "declined"].includes(t.state)); const pn = bdPhaseNow387(phases.filter((p) => p.job_id === j.id), j.current_phase_id);
+    return { j, tasks: ts.length, done: ts.filter((t) => t.state === "done").length, planned: ts.filter((t) => t.state === "planned").length, phase: pn }; });
 }
 function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
   const ed = bdMoney387(me);
@@ -652,12 +659,12 @@ function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
     const j = r.j, ph = r.phase;
     return `<tr><td><a href="${bdUrl387(j)}" style="color:#fff;font-weight:700;text-decoration:none">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</a><div class="bd-sm">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}</div></td>
       <td>${bdEsc387(BD_KINDS387[j.kind] || KL_KINDS385[j.kind] || j.kind)}</td>
-      <td>${ph.n ? (ph.cur ? `${bdEsc387(ph.cur.name)} <span class="bd-sm">(${ph.i + 1} of ${ph.n})</span>` : `<span class="bd-chip ok">All ${ph.n} done</span>`) : '<span class="bd-sm">no phases yet</span>'}</td>
-      <td>${r.done} of ${r.tasks}</td>${ed ? `<td class="bd-sm">${j.coyote_order ? `Order ${bdEsc387(j.coyote_order)}` : "—"}${j.coyote_customer ? `<br>Cust ${bdEsc387(j.coyote_customer)}` : ""}</td>` : ""}
+      <td>${ph.n ? (ph.cur ? `${bdEsc387(ph.cur.name)} <span class="bd-sm">(${ph.i + 1} of ${ph.n})</span>` : '<span class="bd-sm">not started</span>') : '<span class="bd-sm">no phases yet</span>'}</td>
+      <td>${r.done} of ${ed ? r.tasks : r.tasks - r.planned}${ed && r.planned ? `<div class="bd-sm">${r.planned} planned</div>` : ""}</td>${ed ? `<td class="bd-sm">${j.coyote_order ? `Order ${bdEsc387(j.coyote_order)}` : "—"}${j.coyote_customer ? `<br>Cust ${bdEsc387(j.coyote_customer)}` : ""}</td>` : ""}
       <td class="bd-sm">${bdEsc387(j.delivery_method || "—")}</td><td>${j.status === "hold" ? '<span class="bd-chip or">On hold</span>' : ""}</td></tr>`; }).join("")}</table>`
     : `<div class="bd-sm" style="padding:10px 0">${st === "current" ? "No build jobs in the shop yet." : "Nothing here."}</div>`;
   return bdShell387(me, "Build jobs", `
-  <div class="bd-h"><h2 style="margin:6px 0">&#128295; Build jobs</h2>${bdAdmin387(me) ? `<a class="bd-a noprint" href="/build/library">Task library</a>` : ""}</div>
+  <div class="bd-h"><h2 style="margin:6px 0">&#128295; Build jobs</h2><div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap">${ed ? `<a class="bd-a" href="/build/daily">Daily sheet</a><a class="bd-a" href="/build/billing">Billing</a>` : ""}${bdAdmin387(me) ? `<a class="bd-a" href="/build/library">Task library</a>` : ""}</div></div>
   ${ed ? `<details class="bd-c bd-d noprint"${rows.length || st !== "current" ? "" : " open"}><summary>+ New build job</summary><div style="margin-top:10px">${bdJobForm387(null, delivery, nextNo)}</div></details>` : ""}
   <div class="bd-c"><div class="bd-h noprint" style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap">${tab("current", "In the shop")}${tab("done", "Finished")}${tab("cancelled", "Cancelled")}</div>
     <form method="get" action="/build" style="display:flex;gap:6px"><input type="hidden" name="st" value="${bdEsc387(st)}"><input class="bd-in" name="q" value="${bdEsc387(q)}" placeholder="&#128269; J-number, customer, vehicle, Coyote #" maxlength="80"><button class="b">Search</button></form></div>
@@ -673,41 +680,44 @@ async function bdJobData387(no) {
     dbAll252(`build_task_lib?select=id,phase_id,name,est_hours,sort&retired=is.false&order=phase_id.asc,sort.asc,id.asc`).catch(() => []),
     db(`pick_list_item?select=label&list_key=eq.delivery_method&retired=is.false&order=sort_order.asc`).catch(() => []),
     klArr385(j.build_ids).length ? db(`build?select=id,order_number,cab_number,state&id=in.(${klArr385(j.build_ids).join(",")})`) : [],
-    db(`employee?select=id,first_name,last_name,department&order=first_name.asc`)]);
+    db(`employee?select=id,first_name,last_name,department,active,role&order=first_name.asc`)]);
   const live = tasks.filter((t) => !["cancelled", "declined"].includes(t.state));
   const ids = live.map((t) => t.id);
   const [steps, hrs] = await Promise.all([ids.length ? klIn385(`kill_step?select=task_id,checked_at&cancelled=is.false&task_id=in.(`, ids, `&order=id.asc`) : [], ids.length ? klHours385({ taskIds: ids }, 0, Date.now() + 60000) : []]);
   j._orders = cabs.map((c) => String(c.order_number));
-  return { j, phases, tasks: live, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs };
+  return { j, phases, tasks: live, tasksAll: tasks, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs };
 }
 function bdJobPage387(me, D, on) {
-  const { j, phases, tasks, plib, tlib, cabs, empBy, steps, hrs } = D;
+  const { j, phases, plib, tlib, cabs, empBy, steps, hrs } = D;
   const ed = bdMoney387(me), money = ed;
+  const tasks = money ? D.tasks : D.tasks.filter((t) => t.state !== "planned");   // Fable audit (Daniel 12/4 09:35 "ONLY the open tasks that have been assigned should show to the staff")
   const hBy = {}; for (const h of hrs) hBy[h.task_id] = (hBy[h.task_id] || 0) + h.ms;
   const stBy = {}; for (const s of steps) { const x = stBy[s.task_id] = stBy[s.task_id] || { n: 0, c: 0 }; x.n++; if (s.checked_at) x.c++; }
-  const pn = bdPhaseNow387(phases);
+  const pn = bdPhaseNow387(phases, j.current_phase_id);
   const allDone = tasks.filter((t) => t.state === "done").length;
   const sumEst = (ts) => Math.round(ts.reduce((a, t) => a + (Number(t.est_hours) || 0), 0) * 10) / 10;
   const sumH = (ts) => klH385(ts.reduce((a, t) => a + (hBy[t.id] || 0), 0));
   const task = (t) => { const s = stBy[t.id];
-    return `<div class="bd-tk${t.state === "done" ? " dn" : ""}" data-t="${bdEsc387(t.title)}"><span class="tt">${t.state === "done" ? "&#10003; " : ""}${bdEsc387(t.title)}${s ? ` <span class="bd-sm">· ${s.c} of ${s.n} steps</span>` : ""}${t.state === "done" && t.done_by ? ` <span class="bd-sm">· ${bdEsc387(klName385(empBy[t.done_by]))}</span>` : ""}</span>
+    const who = t.state === "open" ? klWho385(t, empBy) : "";
+    return `<div class="bd-tk${t.state === "done" ? " dn" : ""}" data-t="${bdEsc387(t.title)}"><span class="tt">${t.state === "done" ? "&#10003; " : ""}${bdEsc387(t.title)}${t.state === "planned" ? ' <span class="bd-chip">Planned</span>' : t.state === "open" ? ` <span class="bd-chip or" title="On the Kill List">&#9889; ${bdEsc387(who || "Kill List")}</span>` : ""}${s ? ` <span class="bd-sm">· ${s.c} of ${s.n} steps</span>` : ""}${t.state === "done" && t.done_by ? ` <span class="bd-sm">· ${bdEsc387(klName385(empBy[t.done_by]))}</span>` : ""}</span>
       ${money ? `<span class="bd-sm">est</span> <input class="bd-in bd-est noprint" type="number" min="0" max="999" step="0.25" value="${t.est_hours == null ? "" : Number(t.est_hours)}" onchange="bdPost('/api/bjob/task',{id:'${t.id}',est_hours:this.value},this,function(){})" aria-label="Estimated hours"> <span class="bd-sm">h · ${sumH([t])} h worked</span>` : ""}
-      ${ed ? `<span class="noprint" style="display:flex;gap:4px"><button class="b" title="Rename" aria-label="Rename task" onclick="bdRen387('${t.id}',this)">&#9998;</button><button class="b" onclick="bdMv387('${t.id}','${t.phase_id || ""}',this)">Move</button>${t.state === "open" ? `<button class="b" title="Remove from the job" aria-label="Remove task" onclick="bdRm387('${t.id}',this)">&#10005;</button>` : ""}</span>` : ""}</div>`; };   /* Fable audit: the phase picker is built on tap (was a 28-option select on every one of ~370 rows); rename + remove from here */
+      ${ed ? `<span class="noprint" style="display:flex;gap:4px"><button class="b" title="Rename" aria-label="Rename task" onclick="bdRen387('${t.id}',this)">&#9998;</button><button class="b" onclick="bdMv387('${t.id}','${t.phase_id || ""}',this)">Move</button>${t.state === "planned" || t.state === "open" ? `<button class="b" onclick="bdAsg387(['${t.id}'],this,${t.state === "planned"})">${t.state === "planned" ? "Assign" : "Who"}</button>` : ""}${t.state === "open" || t.state === "planned" ? `<button class="b" title="Remove from the job" aria-label="Remove task" onclick="bdRm387('${t.id}',this)">&#10005;</button>` : ""}</span>` : ""}</div>`; };   /* Fable audit: the phase picker is built on tap (was a 28-option select on every one of ~370 rows); rename + remove from here */
   const libFor = (p) => {
     const pick = p.lib_id || "";
     return `<details class="bd-d noprint" style="padding:8px 12px;border-top:1px solid #2c2c2e"><summary>+ Add tasks to ${bdEsc387(p.name)}</summary>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"><span class="bd-sm">From the library:</span><select class="bd-in" onchange="bdLib387('${p.id}',this.value)" id="bl-sel-${p.id}"><option value="">— pick a library phase —</option>${plib.map((l) => `<option value="${l.id}"${l.id === pick ? " selected" : ""}>${bdEsc387(l.name)}</option>`).join("")}</select>
         <button class="b" onclick="bdAll387('${p.id}',true)">All</button><button class="b" onclick="bdAll387('${p.id}',false)">None</button></div>
       <div class="bd-lib" id="bl-${p.id}"></div>
-      <button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdAdd387('${p.id}',this)">Add the ticked tasks</button>
+      <button class="b go" onclick="bdAdd387('${p.id}',this)">Add the ticked tasks</button>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><input class="bd-in" id="bt-${p.id}" placeholder="Or type your own task" maxlength="140" style="flex:1 1 220px"><input class="bd-in bd-est" id="bh-${p.id}" type="number" min="0" step="0.25" placeholder="est h"><button class="b" onclick="bdPost('/api/bjob/task-add',{job_id:'${j.id}',phase_id:'${p.id}',title:bdV('bt-${p.id}'),est_hours:bdV('bh-${p.id}')},this)">+ Add task</button></div></details>`; };
   const phaseBox = (p, i) => { const ts = tasks.filter((t) => t.phase_id === p.id), d = ts.filter((t) => t.state === "done").length;
-    return `<div class="bd-ph${p.done_at ? " done" : ""}"><div class="bd-phh"><span class="bd-phn">${p.done_at ? "&#10003; " : i === pn.i ? "&#9654; " : ""}${i + 1}. ${bdEsc387(p.name)}</span><span class="bd-sm">${d} of ${ts.length} tasks${money && ts.length ? ` · est ${sumEst(ts)} h · ${sumH(ts)} h worked` : ""}${p.done_at ? ` · done ${phxDate(new Date(p.done_at).getTime())}` : ""}</span>
+    const nowHere = i === pn.i, nPl = ts.filter((t) => t.state === "planned").length;
+    return `<div class="bd-ph"${nowHere ? ' style="border-color:#0a84ff"' : ""}><div class="bd-phh"><span class="bd-phn">${nowHere ? "&#9654; " : ""}${i + 1}. ${bdEsc387(p.name)}${nowHere ? ' <span class="bd-chip" style="border-color:#0a84ff;color:#5eaeff">Now here</span>' : ""}</span><span class="bd-sm">${d} of ${ts.length} tasks done${nPl ? ` · ${nPl} planned` : ""}${money && ts.length ? ` · est ${sumEst(ts)} h · ${sumH(ts)} h worked` : ""}</span>
       ${ed ? `<span class="noprint" style="display:flex;gap:4px;flex-wrap:wrap"><button class="b" title="Move up" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'up'},this)">&#8593;</button><button class="b" title="Move down" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'down'},this)">&#8595;</button>
         <button class="b" onclick="var n=prompt('Phase name',${bdEsc387(JSON.stringify(p.name))});if(n)bdPost('/api/bjob/phase',{id:'${p.id}',action:'rename',name:n},this)">Rename</button>
-        <button class="b" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'${p.done_at ? "undone" : "done"}'},this)">${p.done_at ? "Not done" : "Phase done"}</button>
+        ${nowHere ? "" : `<button class="b" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'here'},this)">We're here now</button>`}${nPl ? `<button class="b" onclick="bdAsg387([${ts.filter((t) => t.state === "planned").map((t) => `'${t.id}'`).join(",")}],this,true)">Assign ${nPl} planned…</button>` : ""}
         ${ts.length ? "" : `<button class="b" onclick="if(confirm('Remove this phase from the job?'))bdPost('/api/bjob/phase',{id:'${p.id}',action:'remove'},this)">Remove</button>`}</span>` : ""}</div>
-      ${ts.map(task).join("")}${!ts.length ? `<div class="bd-tk bd-sm">No tasks yet.</div>` : ""}${ed && !p.done_at ? libFor(p) : ""}</div>`; };
+      ${ts.map(task).join("")}${!ts.length ? `<div class="bd-tk bd-sm">No tasks yet.</div>` : ""}${ed ? libFor(p) : ""}</div>`; };
   const loose = tasks.filter((t) => !t.phase_id || !phases.some((p) => p.id === t.phase_id));
   const onJob = new Set(phases.map((p) => p.lib_id).filter(Boolean));
   const contract = !money ? "" : `<div class="bd-c"><div class="bd-h"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -720,26 +730,30 @@ function bdJobPage387(me, D, on) {
   const head = `<div class="bd-c"><div class="bd-h"><div><div class="bd-sm"><a href="/build" style="color:#8e8e93">&#8592; Build jobs</a></div>
       <h2 style="margin:4px 0">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</h2>
       <div><span class="bd-chip">${bdEsc387(BD_KINDS387[j.kind] || j.kind)}</span><span class="bd-chip${j.status === "hold" ? " or" : j.status === "done" ? " ok" : ""}">${BD_STATUS387[j.status] || j.status}</span>${j.delivery_method ? `<span class="bd-chip">Leaves by: ${bdEsc387(j.delivery_method)}</span>` : ""}
-        ${pn.n ? `<span class="bd-chip">${pn.cur ? `Phase ${pn.i + 1} of ${pn.n} · ${bdEsc387(pn.cur.name)}` : `All ${pn.n} phases done`}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span></div>
+        ${pn.n ? `<span class="bd-chip">${pn.cur ? `Now in: ${bdEsc387(pn.cur.name)} (${pn.i + 1} of ${pn.n})` : "Not started"}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span>${tasks.some((t) => t.state === "planned") ? `<span class="bd-chip">${tasks.filter((t) => t.state === "planned").length} planned · not on the Kill List yet</span>` : ""}</div>
       <div class="bd-sm" style="margin-top:4px">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}${cabs.length ? ` · our cab: ${cabs.map((c) => `<a href="/order/${encodeURIComponent(c.order_number)}" style="color:#5eaeff">${bdEsc387(c.order_number)}${c.cab_number ? ` (#${bdEsc387(c.cab_number)})` : ""}</a>`).join(", ")}` : ""}
         ${money && (j.coyote_order || j.coyote_customer) ? ` · Coyote ${j.coyote_order ? `order ${bdEsc387(j.coyote_order)}` : ""}${j.coyote_customer ? ` · customer ${bdEsc387(j.coyote_customer)}` : ""}` : ""}${money && tasks.length ? ` · est ${sumEst(tasks)} h · ${sumH(tasks)} h worked` : ""}</div></div>
-    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap">${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Reopen</button>`}
+    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a>${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Reopen</button>`}
       ${j.status !== "cancelled" && !tasks.some((t) => hBy[t.id]) ? `<button class="b" onclick="if(confirm('Cancel this job? Its open tasks come off the Kill List.'))bdPost('/api/bjob/job',{id:'${j.id}',action:'cancel'},this)">Cancel job</button>` : ""}</div>` : ""}</div>
     ${money && j.notes ? `<div style="margin-top:8px;white-space:pre-wrap">${bdEsc387(j.notes)}</div>` : ""}
     ${ed ? `<details class="bd-d noprint" style="margin-top:8px"><summary>Edit job details</summary><div style="margin-top:10px">${bdJobForm387(j, D.delivery, 0)}</div></details>` : ""}</div>`;
   const addPhases = !ed ? "" : `<details class="bd-c bd-d noprint"${phases.length ? "" : " open"}><summary>+ Add phases</summary>
-    <div class="bd-sm" style="margin:6px 0">Tick the phases this build needs — they're added in library order after the ones already here. Rename or reorder them on the job any time.</div>
+    <div class="bd-sm" style="margin:6px 0">Tick the phases this build needs — they're added in library order after the ones already here. Rename or reorder them any time; tap “We're here now” to show where the build is.</div>
     <div style="display:flex;gap:6px;margin-bottom:4px"><button class="b" onclick="document.querySelectorAll('.bp-ck').forEach(function(c){c.checked=true})">All</button><button class="b" onclick="document.querySelectorAll('.bp-ck').forEach(function(c){c.checked=false})">None</button></div>
     <div class="bd-lib">${plib.map((l) => `<label><input type="checkbox" class="bp-ck" value="${l.id}"${onJob.has(l.id) ? " disabled" : ""}> ${bdEsc387(l.name)} <span class="bd-sm">${tlib.filter((t) => t.phase_id === l.id).length} tasks${onJob.has(l.id) ? " · already on this job" : ""}</span></label>`).join("")}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',lib_ids:[].map.call(document.querySelectorAll('.bp-ck:checked'),function(c){return Number(c.value);})},this)">Add the ticked phases</button>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b go" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',lib_ids:[].map.call(document.querySelectorAll('.bp-ck:checked'),function(c){return Number(c.value);})},this)">Add the ticked phases</button>
       <input class="bd-in" id="bp-name" placeholder="Or a one-off phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',name:bdV('bp-name')},this)">+ Add</button></div></details>`;
   const libJson = ed ? JSON.stringify(tlib.map((t) => [t.id, t.phase_id, t.name, t.est_hours == null ? null : Number(t.est_hours)])).replace(/</g, "\\u003c") : "[]";
   const have = JSON.stringify(tasks.filter((t) => t.lib_id).map((t) => [t.phase_id, t.lib_id]));
   return bdShell387(me, `${klNo385(j)} · ${j.title}`, `${head}${contract}${addPhases}
-  <div class="bd-c"><div class="bd-h" style="margin-bottom:8px"><h3 style="margin:0">Phases &amp; tasks</h3><span class="bd-sm">The crew works these from the Kill List (Start → steps, notes, photos → Done).</span></div>
+  <div class="bd-c"><div class="bd-h" style="margin-bottom:8px"><h3 style="margin:0">Phases &amp; tasks</h3><span class="bd-sm">Tasks added here are <b>planned</b> — nobody sees them until you assign them. Assigned tasks are on the Kill List (Start → steps, notes, photos → Done).</span></div>
     ${phases.length ? phases.map(phaseBox).join("") : `<div class="bd-sm">No phases yet${ed ? " — tick them under “+ Add phases”." : "."}</div>`}
     ${loose.length ? `<div class="bd-ph"><div class="bd-phh"><span class="bd-phn">Other tasks</span><span class="bd-sm">${loose.filter((t) => t.state === "done").length} of ${loose.length}${money ? ` · est ${sumEst(loose)} h · ${sumH(loose)} h worked` : ""}</span></div>${loose.map(task).join("")}</div>` : ""}</div>
   ${ed ? `<script>
+  var BD_WHO = ${JSON.stringify([["dept:Build", "Build department"], ...Object.values(empBy).filter((e) => e.active !== false && e.department === "Build").map((e) => ["emp:" + e.id, klName385(e) + " (Build)"]), ...KL_DEPTS385.filter((d) => d !== "Build").map((d) => ["dept:" + d, d + " department"]), ...Object.values(empBy).filter((e) => e.active !== false && e.department !== "Build" && ["Production", "Body Shop", "Warehouse"].includes(e.department)).map((e) => ["emp:" + e.id, klName385(e) + " (" + e.department + ")"])]).replace(/</g, "\\u003c")};
+  function bdAsg387(ids, btn, planned){ var s = document.createElement("select"); s.className = "bd-in"; s.style.cssText = "max-width:230px;padding:6px"; s.setAttribute("aria-label", "Assign to");
+    [["", ids.length > 1 ? "Assign these " + ids.length + " to\u2026" : "Assign to\u2026"]].concat(BD_WHO).concat(planned ? [] : [["planned", "\u21a9 Back to planned (off the Kill List)"]]).forEach(function(p){ var o = document.createElement("option"); o.value = p[0]; o.textContent = p[1]; s.appendChild(o); });
+    s.onchange = function(){ if (s.value) bdPost("/api/bjob/assign", { ids: ids, to: s.value }, s); }; btn.replaceWith(s); s.focus(); }
   var BD_LIB = ${libJson}, BD_HAVE = ${have}, BD_PH = ${JSON.stringify(phases.map((p) => [p.id, p.name])).replace(/</g, "\\u003c")};
   function bdRen387(id, btn){ var row = btn.closest(".bd-tk"), n = prompt("Task name", row ? row.getAttribute("data-t") : ""); if (n && n.trim()) bdPost("/api/bjob/task", { id: id, title: n }, btn); }
   function bdRm387(id, btn){ if (confirm("Remove this task from the job? (It comes off the Kill List too.)")) bdPost("/api/bjob/task", { id: id, remove: true }, btn); }
@@ -773,6 +787,263 @@ async function bdLibPage387(me, on) {
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><input class="bd-in" id="nt-${p.id}" placeholder="New task" maxlength="140" style="flex:1 1 220px"><input class="bd-in bd-est" id="nh-${p.id}" type="number" min="0" step="0.25" placeholder="h"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'task',phase_id:${p.id},name:bdV('nt-${p.id}'),est_hours:bdV('nh-${p.id}')},this)">+ Add task</button></div></details>`; }).join("")}
   <div class="bd-c" style="display:flex;gap:6px;flex-wrap:wrap"><input class="bd-in" id="np" placeholder="New phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',name:bdV('np')},this)">+ Add phase</button></div>`, on);
 }
+// ============================================================================
+// Block 387b (Daniel 12/4 08:35–09:35, Plan 104 §10–12): BUILD JOB TIME + BILLING.
+// Hours = the Kill List rule (line-20 punch time split evenly across a person's open work rows, cut at Phoenix midnight) — per WORK
+// ROW here, so a stint can be fixed. JOB TIME (admins + Kailey): move a stint to another task, change its times, remove it, add
+// missed time. A fix changes the punches themselves (Daniel 08:35 "fix the punch itself"): the stretch is switched onto / off the
+// Kill List line with the same out+in pair a real switch writes (pay counts clock time only, so pay can't move; the timecard folds
+// switches and stamps the day CORRECTED). Reason optional. DAILY SHEET (Kailey's daily Coyote entry, replaces the paper).
+// BILLING: since the last bill, exact time, rounded ONCE per job per bill (quarter hour default; 15 / 30 / 60 setting); every bill
+// kept with a snapshot; a later fix on billed work shows as "changed after billing".
+// ============================================================================
+const bdPhxHM387 = (ms) => new Date(ms - 7 * 3600000).toISOString().slice(11, 16);
+const bdPhxIn387 = (v) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(String(v || "")); return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:00-07:00`) : NaN; };   // a datetime-local box → ms
+const bdLocal387 = (ms) => new Date(ms - 7 * 3600000).toISOString().slice(0, 16);   // ms → a datetime-local value (Phoenix)
+const bdH2 = (h) => Math.round(h * 100) / 100;
+async function bdUnit387() { try { const [r] = await db(`shop_setting?select=value&key=eq.build_bill_unit`); const v = r ? Number(r.value) : 15; return [15, 30, 60].includes(v) ? v : 15; } catch (e) { return 15; } }
+const bdRound387 = (h, unit) => Math.round((h * 60) / unit + 1e-9) * unit / 60;
+// each work row's hours: { works, rows: [{ work_id, task_id, employee_id, day, ms }] }
+async function bdSplit387(works, fromMs, toMs) {
+  const nowMs = Date.now(); works = works.filter((w) => !w.voided && (!w.ended_at || new Date(w.ended_at).getTime() > fromMs) && new Date(w.started_at).getTime() < toMs);
+  const emps = [...new Set(works.map((w) => w.employee_id))]; if (!emps.length) return { works, rows: [] };
+  const toIso = new Date(Math.min(toMs, nowMs + 60000)).toISOString();
+  const evFrom = new Date(Math.max(Math.min(...works.map((w) => new Date(w.started_at).getTime())), fromMs) - 36 * 3600000).toISOString();
+  const evs = await klAllFast385(`clock_event?select=employee_id,kind,line_id,claimed_at&voided=is.false&employee_id=in.(${emps.join(",")})&claimed_at=gte.${evFrom}&claimed_at=lt.${toIso}&order=claimed_at.asc,id.asc`);
+  const byE = {}, wByE = {}; for (const e of evs) (byE[e.employee_id] = byE[e.employee_id] || []).push(e);
+  for (const w of works) (wByE[w.employee_id] = wByE[w.employee_id] || []).push({ ...w, task_id: w.id });   // split by WORK ROW (klSplit385 keys on task_id)
+  const wBy = Object.fromEntries(works.map((w) => [w.id, w]));
+  return { works, rows: klSplit385(byE, wByE, fromMs, toMs, nowMs).map((r) => ({ work_id: r.task_id, task_id: (wBy[r.task_id] || {}).task_id, employee_id: r.employee_id, day: r.day, ms: r.ms })) };
+}
+async function bdJobWork387(taskIds, fromMs, toMs) {
+  if (!taskIds.length) return { works: [], rows: [] };
+  const works = await klIn385(`kill_work?select=id,task_id,employee_id,started_at,ended_at,end_reason,voided,back,fixed_by,fixed_at,fix_note&voided=is.false&task_id=in.(`, taskIds, `&order=started_at.asc,id.asc`);
+  return bdSplit387(works, fromMs, toMs);
+}
+// ---- the punch side of a fix ----
+// Put [fromMs, toMs] of one person's clock on `line` (+ cab / Body / crating pointers). Refuses unless they were on the clock the
+// whole time (a line switch's out+in inside is fine). check = true: only say whether it can be done.
+const BD_CE387 = "id,kind,line_id,claimed_at,reason,fix_build_id,body_task_id,wh_task_id";
+async function bdSetLine387(empId, fromMs, toMs, line, extra, byId, note, check) {
+  if (!(toMs > fromMs)) return { ok: true };
+  const evs = await klAllFast385(`clock_event?select=${BD_CE387}&voided=is.false&employee_id=eq.${empId}&claimed_at=gte.${new Date(fromMs - 36 * 3600000).toISOString()}&claimed_at=lte.${new Date(toMs + 36 * 3600000).toISOString()}&order=claimed_at.asc,id.asc`);
+  const T = (e) => new Date(e.claimed_at).getTime(), ex = { fix_build_id: null, body_task_id: null, wh_task_id: null, ...(extra || {}) };
+  const same = (e) => Number(e.line_id) === Number(line) && (e.fix_build_id || null) === (ex.fix_build_id || null) && (e.body_task_id || null) === (ex.body_task_id || null) && (e.wh_task_id || null) === (ex.wh_task_id || null);
+  const before = evs.filter((e) => T(e) <= fromMs); let lastB = before[before.length - 1]; const pre = [];
+  // a line switch sitting right at the start (out at / just before `from`, its clock-in within 2 min): they were on the clock —
+  // the out is folded into the fix and the line before it carries on until `from`
+  if (lastB && lastB.kind !== "clock_in") { const nx = evs[evs.indexOf(lastB) + 1], pv = before[before.length - 2];
+    if (nx && nx.kind === "clock_in" && T(nx) - T(lastB) <= 120000 && T(nx) < toMs && pv && pv.kind === "clock_in") { pre.push(lastB); lastB = pv; } }
+  if (!lastB || lastB.kind !== "clock_in") return { ok: false, error: `They weren't on the clock at ${bdPhxHM387(fromMs)} — fix their timecard first (Pay Worksheet), then add the time here` };
+  const inner = [...pre, ...evs.filter((e) => T(e) > fromMs && T(e) < toMs)];
+  for (let k = 0; k < inner.length; k++) { const e = inner[k]; if (e.kind === "clock_in" || pre.includes(e)) continue;
+    const nx = evs[evs.indexOf(e) + 1]; if (!nx || nx.kind !== "clock_in" || T(nx) - T(e) > 120000) return { ok: false, error: `They clocked out at ${bdPhxHM387(T(e))} (${e.reason || e.kind.replace(/_/g, " ")}) — split it into two pieces around that` }; }
+  // a switch-out inside whose clock-in lands at/after the end: keep it — it ends the stretch, the later clock-in starts what came next
+  const lastIn = inner[inner.length - 1], keepTail = lastIn && lastIn.kind !== "clock_in" && (evs[evs.indexOf(lastIn) + 1] ? T(evs[evs.indexOf(lastIn) + 1]) >= toMs : false);
+  const voids = keepTail ? inner.slice(0, -1) : inner;
+  const atTo = evs.filter((e) => T(e) <= toMs && !(keepTail && e === lastIn)), lastT = atTo[atTo.length - 1];
+  const exactTo = evs.find((e) => T(e) === toMs);
+  const needHead = !same(lastB), needTail = !keepTail && !exactTo && lastT && lastT.kind === "clock_in" && !same(lastT);
+  if (check) return { ok: true, back: { line_id: Number(lastB.line_id), fix_build_id: lastB.fix_build_id || null, body_task_id: lastB.body_task_id || null, wh_task_id: lastB.wh_task_id || null } };
+  const nowIso = new Date().toISOString(), stamp = { corrected_by: byId, corrected_at: nowIso, correction_note: note };
+  const ops = [];
+  if (voids.length) ops.push(db(`clock_event?id=in.(${voids.map((e) => e.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ voided: true, ...stamp }) }));
+  const rows = [];
+  if (needHead) {
+    if (T(lastB) === fromMs && !pre.length) ops.push(db(`clock_event?id=eq.${lastB.id}`, { method: "PATCH", body: JSON.stringify({ line_id: Number(line), ...ex, ...stamp }) }));
+    else rows.push({ employee_id: empId, line_id: Number(lastB.line_id), kind: "clock_out_early", claimed_at: new Date(fromMs).toISOString(), reason: Number(line) === KL_LINE385 ? "Switched to the Kill List" : Number(lastB.line_id) === KL_LINE385 ? "Back from the Kill List" : "Switched lines", ...stamp },
+      { employee_id: empId, line_id: Number(line), kind: "clock_in", claimed_at: new Date(fromMs + 1000).toISOString(), ...ex, ...stamp });
+  }
+  if (needTail) rows.push({ employee_id: empId, line_id: Number(line), kind: "clock_out_early", claimed_at: new Date(toMs).toISOString(), reason: Number(line) === KL_LINE385 ? "Back from the Kill List" : Number(lastT.line_id) === KL_LINE385 ? "Switched to the Kill List" : "Switched lines", ...stamp },
+    { employee_id: empId, line_id: Number(lastT.line_id), kind: "clock_in", claimed_at: new Date(toMs + 1000).toISOString(), fix_build_id: lastT.fix_build_id || null, body_task_id: lastT.body_task_id || null, wh_task_id: lastT.wh_task_id || null, ...stamp });
+  if (rows.length) ops.push(db("clock_event", { method: "POST", body: JSON.stringify(rows) }));
+  await Promise.all(ops);
+  return { ok: true, voided: voids.length, added: rows.length };
+}
+// the parts of [a,b] a person was on the Kill List line, minus what their OTHER work rows cover (that time stays on the Kill List)
+async function bdOnKill387(empId, a, b, exceptWorkId) {
+  if (!(b > a)) return [];
+  const [evs, others] = await Promise.all([
+    klAllFast385(`clock_event?select=${BD_CE387}&voided=is.false&employee_id=eq.${empId}&claimed_at=gte.${new Date(a - 36 * 3600000).toISOString()}&claimed_at=lte.${new Date(b).toISOString()}&order=claimed_at.asc,id.asc`),
+    db(`kill_work?select=id,started_at,ended_at&employee_id=eq.${empId}&voided=is.false&started_at=lt.${new Date(b).toISOString()}&order=started_at.desc&limit=1000`)]);   // Fable audit: the newest 1,000 (was: any 1,000)
+  let ivs = [];
+  for (let i = 0; i < evs.length; i++) { const e = evs[i]; if (e.kind !== "clock_in" || Number(e.line_id) !== KL_LINE385) continue;
+    const s = Math.max(a, new Date(e.claimed_at).getTime()), t = Math.min(b, evs[i + 1] ? new Date(evs[i + 1].claimed_at).getTime() : b); if (t > s) ivs.push([s, t]); }
+  for (const w of others) { if (w.id === exceptWorkId) continue; const ws = new Date(w.started_at).getTime(), we = w.ended_at ? new Date(w.ended_at).getTime() : Date.now();
+    ivs = ivs.flatMap(([s, t]) => (we <= s || ws >= t) ? [[s, t]] : [...(ws > s ? [[s, ws]] : []), ...(we < t ? [[we, t]] : [])]); }
+  return ivs.filter(([s, t]) => t - s >= 1000);
+}
+const bdMinus387 = ([a, b], [c, d]) => (d <= a || c >= b) ? [[a, b]] : [...(c > a ? [[a, c]] : []), ...(d < b ? [[d, b]] : [])];
+// ---- Fable audit: STINTS. A work row is NOT one stretch of time — it stays open across lunch, a line move and overnight ("already
+// on it → only the clock moves"), so one row can hold Monday 10–12, Monday 12:30–3:30 and Tuesday 7–9. Job time lists the real
+// stretches (the row's span ∩ the person's Kill List punches) and a fix CARVES just that stretch out of the row.
+async function bdStints387(works, fromMs, toMs) {
+  const nowMs = Date.now(); works = works.filter((w) => !w.voided && new Date(w.started_at).getTime() < toMs && (!w.ended_at || new Date(w.ended_at).getTime() > fromMs));
+  const emps = [...new Set(works.map((w) => w.employee_id))]; if (!emps.length) return [];
+  const evFrom = new Date(Math.max(Math.min(...works.map((w) => new Date(w.started_at).getTime())), fromMs) - 36 * 3600000).toISOString();
+  const evs = await klAllFast385(`clock_event?select=employee_id,kind,line_id,claimed_at&voided=is.false&employee_id=in.(${emps.join(",")})&claimed_at=gte.${evFrom}&claimed_at=lt.${new Date(Math.min(toMs, nowMs + 60000)).toISOString()}&order=claimed_at.asc,id.asc`);
+  const byE = {}; for (const e of evs) (byE[e.employee_id] = byE[e.employee_id] || []).push(e);
+  const out = [];
+  for (const w of works) { const ws = new Date(w.started_at).getTime(), we = w.ended_at ? new Date(w.ended_at).getTime() : nowMs, list = byE[w.employee_id] || [];
+    for (let i = 0; i < list.length; i++) { const e = list[i]; if (e.kind !== "clock_in" || Number(e.line_id) !== KL_LINE385) continue;
+      const live = !list[i + 1], a = Math.max(ws, fromMs, new Date(e.claimed_at).getTime()), b = Math.min(we, toMs, live ? nowMs : new Date(list[i + 1].claimed_at).getTime());
+      const last = out[out.length - 1];
+      if (last && last.work_id === w.id && a - last.e <= 2000 && b > last.e) { last.e = b; last.running = live && !w.ended_at && toMs >= nowMs; }   // back-to-back Kill List punches (a fix leaves a switch pair in the middle) = one stretch
+      else if (b - a >= 5000) out.push({ work_id: w.id, task_id: w.task_id, employee_id: w.employee_id, s: a, e: b, running: live && !w.ended_at && toMs >= nowMs, fixed_by: w.fixed_by, fix_note: w.fix_note }); } }
+  return out;
+}
+// take [a,z] out of one person's work rows (all of them, or only `onlyId`): trim, split or void — the punches are not touched here
+async function bdCarve387(empId, a, z, byId, note, onlyId) {
+  const rows = (await db(`kill_work?select=*&employee_id=eq.${empId}&voided=is.false&started_at=lt.${new Date(z).toISOString()}&order=started_at.desc&limit=1000`)).filter((w) => (!onlyId || w.id === onlyId) && (!w.ended_at || new Date(w.ended_at).getTime() > a));
+  const stamp = { fixed_by: byId, fixed_at: new Date().toISOString(), fix_note: note || "fixed" }, ops = [], was = [];
+  for (const w of rows) { const ws = new Date(w.started_at).getTime(), we = w.ended_at ? new Date(w.ended_at).getTime() : null; was.push({ id: w.id, task_id: w.task_id, started_at: w.started_at, ended_at: w.ended_at });
+    const headIn = ws >= a, tailIn = we != null && we <= z;
+    if (headIn && tailIn) ops.push(db(`kill_work?id=eq.${w.id}`, { method: "PATCH", body: JSON.stringify({ voided: true, ...stamp }) }));
+    else if (headIn) ops.push(db(`kill_work?id=eq.${w.id}`, { method: "PATCH", body: JSON.stringify({ started_at: new Date(z).toISOString(), ...stamp }) }));
+    else if (tailIn) ops.push(db(`kill_work?id=eq.${w.id}`, { method: "PATCH", body: JSON.stringify({ ended_at: new Date(a).toISOString(), ...stamp }) }));
+    else { ops.push(db(`kill_work?id=eq.${w.id}`, { method: "PATCH", body: JSON.stringify({ ended_at: new Date(a).toISOString(), end_reason: "fix", ...stamp }) }));   // the stretch is in the middle → two rows (the second keeps the open end, if it was open)
+      ops.push(db("kill_work", { method: "POST", body: JSON.stringify({ task_id: w.task_id, employee_id: w.employee_id, started_at: new Date(z).toISOString(), ended_at: w.ended_at, end_reason: w.end_reason || null, billable: w.billable === true, voided: false, back: w.back || null, ...stamp }) })); }
+  }
+  await Promise.all(ops); return was;
+}
+function bdTimePage387(me, D, stints, on, win) {
+  const { j, tasks, empBy } = D; const tBy = Object.fromEntries(tasks.map((t) => [t.id, t]));
+  const list = [...stints].sort((a, b) => b.s - a.s), total = klH385(list.reduce((a, x) => a + (x.e - x.s), 0));
+  const taskOpts = (sel) => tasks.filter((t) => t.id === sel || !["cancelled", "declined"].includes(t.state)).map((t) => `<option value="${t.id}"${t.id === sel ? " selected" : ""}>${bdEsc387(t.title)}${t.state === "cancelled" ? " (cancelled)" : ""}</option>`).join("");
+  const people = Object.values(empBy).filter((e) => e.active !== false && e.role !== "admin").sort((a, b) => String(a.first_name).localeCompare(String(b.first_name)));
+  const row = (x, i) => { const t = tBy[x.task_id], d1 = phxDate(x.s), d2 = phxDate(x.e - 1);
+    return `<tr><td>${d1}</td><td>${bdEsc387(klName385(empBy[x.employee_id]))}</td><td>${bdEsc387(t ? t.title : "?")}</td><td>${bdPhxHM387(x.s)}–${x.running ? "<b>now</b>" : bdPhxHM387(x.e)}${d2 !== d1 && !x.running ? ` <span class="bd-sm">(${d2.slice(5)})</span>` : ""}</td><td style="text-align:right">${klH385(x.e - x.s).toFixed(2)}</td>
+      <td class="bd-sm">${x.fixed_by ? `&#9998; ${bdEsc387(klName385(empBy[x.fixed_by]))}${x.fix_note ? ` — ${bdEsc387(x.fix_note)}` : ""}` : ""}</td>
+      <td class="noprint">${x.running ? '<span class="bd-sm">on it now</span>' : `<button class="b" onclick="bdFix387(${i})">Fix</button>`}</td></tr>
+      ${x.running ? "" : `<tr id="wf-${i}" style="display:none"><td colspan="7"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;background:#111;border:1px solid #3a3a3c;border-radius:10px;padding:10px">
+        <div><div class="bd-sm">Task</div><select class="bd-in" id="wt-${i}">${taskOpts(x.task_id)}</select></div>
+        <div><div class="bd-sm">From</div><input class="bd-in" type="datetime-local" id="wa-${i}" value="${bdLocal387(x.s)}"></div><div><div class="bd-sm">To</div><input class="bd-in" type="datetime-local" id="wb-${i}" value="${bdLocal387(x.e)}"></div>
+        <div style="flex:1 1 180px"><div class="bd-sm">Why (optional)</div><input class="bd-in" style="width:100%" id="wn-${i}" maxlength="200" placeholder="e.g. forgot to switch tasks"></div>
+        <button class="b go" onclick="bdPost('/api/bjob/time',{action:'fix',work_id:'${x.work_id}',s:${x.s},e:${x.e},task_id:bdV('wt-${i}'),from:bdV('wa-${i}'),to:bdV('wb-${i}'),note:bdV('wn-${i}')},this)">Save</button>
+        <button class="b" onclick="if(confirm('Remove this time from the job? Their timecard keeps the hours (pay doesn\'t change) — it just isn\'t billed to this job.'))bdPost('/api/bjob/time',{action:'remove',work_id:'${x.work_id}',s:${x.s},e:${x.e},note:bdV('wn-${i}')},this)">Remove</button></div></td></tr>`}`; };
+  return bdShell387(me, `${klNo385(j)} · Job time`, `
+  <div class="bd-c"><div class="bd-h"><div><div class="bd-sm"><a href="${bdUrl387(j)}" style="color:#8e8e93">&#8592; ${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</a></div><h2 style="margin:4px 0">Job time</h2>
+    <div class="bd-sm">Every stretch of clock time on this job's tasks. Fix one if someone forgot to switch tasks, start or stop — the punch itself changes (pay can't move: it's the same clock time), the day is stamped CORRECTED on their timecard, and the bill uses the fixed hours.</div></div>
+    <div class="noprint" style="display:flex;gap:6px"><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a><button class="b" onclick="window.print()">Print</button></div></div>
+    <form method="get" class="noprint" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px"><span class="bd-sm">From</span><input class="bd-in" type="date" name="from" value="${win.from}"><span class="bd-sm">to</span><input class="bd-in" type="date" name="to" value="${win.to}"><button class="b">Show</button></form>
+    <div style="margin-top:8px"><b>${total.toFixed(2)} h</b> <span class="bd-sm">on this job, ${win.from} to ${win.to}</span></div></div>
+  <details class="bd-c bd-d noprint"><summary>+ Add missed time</summary><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;margin-top:10px">
+    <div><div class="bd-sm">Who</div><select class="bd-in" id="ad-e">${people.map((e) => `<option value="${e.id}">${bdEsc387(klName385(e))} (${bdEsc387(e.department || "")})</option>`).join("")}</select></div>
+    <div><div class="bd-sm">Task</div><select class="bd-in" id="ad-t">${taskOpts("")}</select></div>
+    <div><div class="bd-sm">From</div><input class="bd-in" type="datetime-local" id="ad-a"></div><div><div class="bd-sm">To</div><input class="bd-in" type="datetime-local" id="ad-b"></div>
+    <div style="flex:1 1 180px"><div class="bd-sm">Why (optional)</div><input class="bd-in" style="width:100%" id="ad-n" maxlength="200" placeholder="e.g. worked it but never tapped Start"></div>
+    <button class="b go" onclick="bdPost('/api/bjob/time',{action:'add',emp_id:bdV('ad-e'),task_id:bdV('ad-t'),from:bdV('ad-a'),to:bdV('ad-b'),note:bdV('ad-n')},this)">Add the time</button></div>
+    <div class="bd-sm" style="margin-top:6px">They must have been on the clock then (any line). The time moves onto this task from whatever they were clocked to.</div></details>
+  <div class="bd-c">${list.length ? `<table class="bd-t"><tr><th>Day</th><th>Who</th><th>Task</th><th>Time</th><th style="text-align:right">Hours</th><th>Fixed</th><th class="noprint"></th></tr>${list.map(row).join("")}</table>` : '<div class="bd-sm">No time on this job in these dates.</div>'}</div>
+  <script>function bdFix387(i){ var r = document.getElementById("wf-" + i); if (r) r.style.display = r.style.display === "none" ? "" : "none"; }</script>`, on);
+}
+// rows → { day: { emp|task: h } } and helpers for the sheets
+function bdGroup387(rows) { const by = {}; for (const r of rows) { const k = r.employee_id + "|" + r.task_id; (by[r.day] = by[r.day] || {})[k] = (by[r.day][k] || 0) + r.ms / 3600000; } return by; }
+async function bdBillData387(D) {
+  const { j, tasks } = D; const ids = tasks.map((t) => t.id);
+  const [bills, unit, W, notes] = await Promise.all([db(`job_bill?select=*&job_id=eq.${j.id}&order=bill_no.asc`), bdUnit387(), bdJobWork387(ids, 0, Date.now() + 60000),
+    ids.length ? klIn385(`kill_note?select=task_id,author_id,note,created_at,hidden&hidden=is.false&task_id=in.(`, ids, `&order=created_at.asc,id.asc`) : []]);
+  const live = bills.filter((b) => !b.voided), last = live[live.length - 1] || null;
+  const sinceDay = last ? phxDate(new Date(last.period_to).getTime()) : "0000-00-00";
+  const inBill = (b) => (r) => { const f = b.period_from ? phxDate(new Date(b.period_from).getTime()) : "0000-00-00"; return r.day >= f && r.day < phxDate(new Date(b.period_to).getTime()); };
+  const changed = live.map((b) => { const now = W.rows.filter(inBill(b)).reduce((a, r) => a + r.ms, 0) / 3600000; return { b, now: bdH2(now), diff: bdH2(now - Number(b.hours_exact)) }; }).filter((x) => Math.abs(x.diff) >= 0.01);
+  return { bills, live, last, unit, W, notes, sinceDay, changed };
+}
+function bdBillPage387(me, D, B, on, throughDay) {
+  const { j, tasks, empBy } = D, tBy = Object.fromEntries(tasks.map((t) => [t.id, t]));
+  const rows = B.W.rows.filter((r) => r.day >= B.sinceDay && r.day <= throughDay);
+  const exact = rows.reduce((a, r) => a + r.ms, 0) / 3600000, toBill = bdRound387(exact, B.unit);
+  const g = bdGroup387(rows), days = Object.keys(g).sort();
+  const fin = tasks.filter((t) => t.state === "done" && t.done_at && phxDate(new Date(t.done_at).getTime()) >= B.sinceDay && phxDate(new Date(t.done_at).getTime()) <= throughDay);
+  const nts = B.notes.filter((n) => { const d = phxDate(new Date(n.created_at).getTime()); return d >= B.sinceDay && d <= throughDay; });
+  const dayRows = days.map((d) => Object.entries(g[d]).sort((a, b) => b[1] - a[1]).map(([k, h], i) => { const [e, t] = k.split("|");
+    return `<tr><td>${i ? "" : d}</td><td>${bdEsc387(klName385(empBy[e]))}</td><td>${bdEsc387((tBy[t] || {}).title || "?")}</td><td style="text-align:right">${bdH2(h).toFixed(2)}</td></tr>`; }).join("")).join("");
+  const hist = B.bills.map((b) => { const ch = B.changed.find((x) => x.b.id === b.id);
+    return `<tr${b.voided ? ' style="opacity:.45;text-decoration:line-through"' : ""}><td>#${b.bill_no}</td><td>${b.period_from ? phxDate(new Date(b.period_from).getTime()) : "start"} → ${phxDate(new Date(b.period_to).getTime() - 1)}</td><td style="text-align:right">${Number(b.hours_exact).toFixed(2)}</td><td style="text-align:right"><b>${Number(b.hours_billed).toFixed(2)}</b> <span class="bd-sm">(${b.unit_minutes} min)</span></td><td>${bdEsc387(b.coyote_invoice || "—")}</td><td class="bd-sm">${bdEsc387(klName385(empBy[b.billed_by]))} ${phxDate(new Date(b.billed_at).getTime())}${b.note ? ` — ${bdEsc387(b.note)}` : ""}</td>
+      <td>${ch ? `<span class="bd-chip or">changed after billing: now ${ch.now.toFixed(2)} h (${ch.diff > 0 ? "+" : ""}${ch.diff.toFixed(2)})</span>` : ""}${!b.voided && B.last && b.id === B.last.id ? `<button class="b noprint" onclick="if(confirm('Undo Bill #${b.bill_no}? Its hours go back to unbilled (enter the change in Coyote too).'))bdPost('/api/bjob/bill',{job_id:'${j.id}',action:'void',bill_id:'${b.id}'},this)">Undo</button>` : ""}</td></tr>`; }).join("");
+  const unitSel = `<select class="bd-in noprint" onchange="bdPost('/api/bjob/unit',{unit:Number(this.value)},this)" aria-label="Round bills to">${[15, 30, 60].map((u) => `<option value="${u}"${u === B.unit ? " selected" : ""}>${u === 60 ? "1 hour" : u + " min"}</option>`).join("")}</select>`;
+  return bdShell387(me, `${klNo385(j)} · Billing`, `
+  <div class="bd-c"><div class="bd-h"><div><div class="bd-sm"><a href="${bdUrl387(j)}" style="color:#8e8e93">&#8592; ${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</a> · <a href="/build/billing" style="color:#8e8e93">All jobs to bill</a></div>
+      <h2 style="margin:4px 0">Billing${j.coyote_order ? ` <span class="bd-sm">· Coyote order ${bdEsc387(j.coyote_order)}${j.coyote_customer ? ` · customer ${bdEsc387(j.coyote_customer)}` : ""}</span>` : ""}</h2></div>
+    <div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><button class="b" onclick="window.print()">Print</button><a class="bd-a" href="${bdUrl387(j)}/bill.csv?through=${throughDay}">Excel (CSV)</a></div></div>
+    ${j.billable === false ? '<div class="bd-chip or" style="margin-top:8px">Not billed (warranty / comeback) — this job never shows on the billing list</div>' : ""}
+    ${B.changed.length ? `<div style="margin-top:10px;background:#2a2200;border:1px solid #7a5900;border-radius:10px;padding:10px;color:#ffd60a"><b>Changed after billing:</b> ${B.changed.map((x) => `Bill #${x.b.bill_no} was ${Number(x.b.hours_exact).toFixed(2)} h, the punches now say ${x.now.toFixed(2)} h (${x.diff > 0 ? "+" : ""}${x.diff.toFixed(2)})`).join(" · ")} — a time fix landed on billed work. Adjust it in Coyote.</div>` : ""}
+    <form method="get" class="noprint" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px"><span class="bd-sm">${B.last ? `Since Bill #${B.last.bill_no} (through ${phxDate(new Date(B.last.period_to).getTime() - 1)})` : "Since the job started"} — through</span><input class="bd-in" type="date" name="through" value="${throughDay}"><button class="b">Show</button>
+      <span class="bd-sm" style="margin-left:auto">Round bills to</span>${unitSel}</form>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:1.1rem"><div>Exact: <b>${bdH2(exact).toFixed(2)} h</b></div><div>To bill: <b style="color:#30d158">${toBill.toFixed(2)} h</b> <span class="bd-sm">(rounded once to ${B.unit === 60 ? "the hour" : B.unit + " min"})</span></div></div></div>
+  <div class="bd-c"><h3 style="margin:0 0 8px">Hours since the last bill</h3>${dayRows ? `<table class="bd-t"><tr><th>Day</th><th>Who</th><th>Task</th><th style="text-align:right">Hours</th></tr>${dayRows}</table>` : '<div class="bd-sm">Nothing unbilled.</div>'}</div>
+  ${fin.length ? `<div class="bd-c"><h3 style="margin:0 0 8px">Tasks finished</h3>${fin.map((t) => `<div>&#10003; ${bdEsc387(t.title)} <span class="bd-sm">— ${bdEsc387(klName385(empBy[t.done_by]))}, ${phxDate(new Date(t.done_at).getTime())}</span></div>`).join("")}</div>` : ""}
+  ${nts.length ? `<div class="bd-c"><h3 style="margin:0 0 8px">Notes</h3>${nts.map((n) => `<div style="margin-bottom:6px"><span class="bd-sm">${phxDate(new Date(n.created_at).getTime())} · ${bdEsc387(klName385(empBy[n.author_id]))} · ${bdEsc387((tBy[n.task_id] || {}).title || "")}</span><div style="white-space:pre-wrap">${bdEsc387(n.note)}</div></div>`).join("")}</div>` : ""}
+  ${j.billable !== false && rows.length && throughDay >= phxDate(Date.now()) ? `<div class="bd-c noprint bd-sm">Showing through today. To record a bill, pick yesterday or earlier — today isn't finished yet.</div>` : ""}
+  ${j.billable !== false && rows.length && throughDay < phxDate(Date.now()) ? `<div class="bd-c noprint"><h3 style="margin:0 0 8px">Record the bill</h3><div class="bd-sm" style="margin-bottom:8px">After you've entered it in Coyote. Bill #${(B.bills.length ? Math.max(...B.bills.map((b) => b.bill_no)) : 0) + 1} covers everything above (through ${throughDay}): ${toBill.toFixed(2)} h.</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><input class="bd-in" id="bb-inv" placeholder="Coyote invoice #" maxlength="40"><input class="bd-in" id="bb-note" placeholder="Note (optional)" maxlength="300" style="flex:1 1 200px">
+    <button class="b go" onclick="bdPost('/api/bjob/bill',{job_id:'${j.id}',action:'record',through:'${throughDay}',invoice:bdV('bb-inv'),note:bdV('bb-note'),expect:${bdH2(exact)}},this)">Record bill</button></div></div>` : ""}
+  <div class="bd-c"><h3 style="margin:0 0 8px">Billing history</h3>${B.bills.length ? `<table class="bd-t"><tr><th>Bill</th><th>Covers</th><th style="text-align:right">Exact</th><th style="text-align:right">Billed</th><th>Coyote invoice</th><th>By</th><th></th></tr>${hist}</table>
+    <div class="bd-sm" style="margin-top:6px">Billed to date: <b>${B.live.reduce((a, b) => a + Number(b.hours_billed), 0).toFixed(2)} h</b> on ${B.live.length} bill${B.live.length === 1 ? "" : "s"}.</div>` : '<div class="bd-sm">No bills yet.</div>'}
+    <div class="noprint" style="margin-top:10px"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${j.billable === false ? "checked" : ""} onchange="bdPost('/api/bjob/job',{id:'${j.id}',action:'billable',billable:!this.checked},this)"> Not billed (warranty / comeback)</label></div></div>`, on);
+}
+async function bdBillListData387() {
+  const jobs = (await dbAll252(`kill_job?select=*&kind=neq.shop&status=neq.cancelled&order=job_no.asc`)).filter((j) => j.billable !== false);
+  if (!jobs.length) return { rows: [], unit: await bdUnit387() };
+  const [tasks, bills, unit] = await Promise.all([klIn385(`kill_task?select=id,job_id&job_id=in.(`, jobs.map((j) => j.id), `&order=id.asc`), klIn385(`job_bill?select=job_id,bill_no,period_to,billed_at,voided&voided=is.false&job_id=in.(`, jobs.map((j) => j.id), `&order=bill_no.asc`), bdUnit387()]);
+  const lastBy = {}; for (const b of bills) lastBy[b.job_id] = b;
+  const since = jobs.map((j) => lastBy[j.id] ? new Date(lastBy[j.id].period_to).getTime() : 0);
+  const W = await bdJobWork387(tasks.map((t) => t.id), Math.min(...since), Date.now() + 60000);
+  const tJob = Object.fromEntries(tasks.map((t) => [t.id, t.job_id]));
+  return { unit, rows: jobs.map((j, i) => { const sd = lastBy[j.id] ? phxDate(new Date(lastBy[j.id].period_to).getTime()) : "0000-00-00";
+    const rs = W.rows.filter((r) => tJob[r.task_id] === j.id && r.day >= sd); const h = rs.reduce((a, r) => a + r.ms, 0) / 3600000;
+    return { j, last: lastBy[j.id] || null, exact: bdH2(h), bill: bdRound387(h, unit), oldest: rs.map((r) => r.day).sort()[0] || null }; }) };
+}
+function bdBillListPage387(me, L, on) {
+  const u = L.unit, tot = L.rows.reduce((a, r) => a + r.bill, 0);
+  return bdShell387(me, "Build billing", `
+  <div class="bd-h"><h2 style="margin:6px 0">Build billing</h2><div class="noprint" style="display:flex;gap:6px"><a class="bd-a" href="/build/daily">Daily sheet</a><a class="bd-a" href="/build">Build jobs</a></div></div>
+  <div class="bd-c"><div class="bd-sm" style="margin-bottom:8px">Every billable build job's time since its last bill — exact, and rounded once per job to ${u === 60 ? "the hour" : u + " min"}. Tap a job to review and record the bill.</div>
+  ${L.rows.length ? `<table class="bd-t"><tr><th>Job</th><th>Coyote order</th><th>Last bill</th><th style="text-align:right">Unbilled so far (exact)</th><th style="text-align:right">Rounded</th><th>Oldest unbilled</th></tr>${L.rows.map((r) => `<tr><td><a href="${bdUrl387(r.j)}/bill" style="color:#fff;font-weight:700;text-decoration:none">${bdEsc387(klNo385(r.j))} · ${bdEsc387(r.j.title)}</a></td>
+    <td>${r.j.coyote_order ? bdEsc387(r.j.coyote_order) : '<span class="bd-chip or">no Coyote order</span>'}</td><td class="bd-sm">${r.last ? `#${r.last.bill_no} · ${phxDate(new Date(r.last.billed_at).getTime())}` : "none yet"}</td>
+    <td style="text-align:right">${r.exact.toFixed(2)}</td><td style="text-align:right"><b>${r.bill.toFixed(2)}</b></td><td class="bd-sm">${r.oldest || "—"}</td></tr>`).join("")}</table>
+    <div style="margin-top:8px">Unbilled, all jobs: <b>${tot.toFixed(2)} h</b></div>` : '<div class="bd-sm">No billable build jobs.</div>'}</div>`, on);
+}
+async function bdDailyData387(day) {
+  const a = phxDayStart(day), b = a + 86400000;
+  const works = await dbAll252(`kill_work?select=id,task_id,employee_id,started_at,ended_at,voided,fixed_by,fix_note&voided=is.false&started_at=gte.${new Date(a - 30 * 86400000).toISOString()}&started_at=lt.${new Date(b).toISOString()}&order=started_at.asc,id.asc`);   // bounded: a stint is never 30 days long
+  const near = works.filter((w) => !w.ended_at || new Date(w.ended_at).getTime() > a);
+  const taskIds = [...new Set(near.map((w) => w.task_id))];
+  const [tasks, doneT, dayNotes] = await Promise.all([taskIds.length ? klIn385(`kill_task?select=id,job_id,title,state,done_at,done_by&id=in.(`, taskIds, `&order=id.asc`) : [],
+    db(`kill_task?select=id,job_id,title,state,done_at,done_by&job_id=not.is.null&done_at=gte.${new Date(a).toISOString()}&done_at=lt.${new Date(b).toISOString()}&limit=1000`),
+    db(`kill_note?select=task_id,author_id,note,created_at&hidden=is.false&created_at=gte.${new Date(a).toISOString()}&created_at=lt.${new Date(b).toISOString()}&order=created_at.asc&limit=2000`)]);   // that day's notes, worked or not
+  const noteTaskIds = [...new Set(dayNotes.map((n) => n.task_id))].filter((id) => !tasks.some((t) => t.id === id) && !doneT.some((t) => t.id === id));
+  const noteTasks = noteTaskIds.length ? await klIn385(`kill_task?select=id,job_id,title,state,done_at,done_by&id=in.(`, noteTaskIds, `&order=id.asc`) : [];
+  const allT = Object.fromEntries([...tasks, ...doneT, ...noteTasks].map((t) => [t.id, t]));
+  const jobIds = [...new Set(Object.values(allT).map((t) => t.job_id).filter(Boolean))];
+  const [jobs, W, emps] = await Promise.all([jobIds.length ? klIn385(`kill_job?select=*&id=in.(`, jobIds, `&order=job_no.asc`) : [], bdSplit387(near, a, b),
+    db(`employee?select=id,first_name,last_name,department&order=first_name.asc`)]);
+  const notes = dayNotes.filter((n) => allT[n.task_id]);
+  const bj = jobs.filter((j) => j.kind !== "shop");
+  return { day, jobs: bj, tBy: allT, rows: W.rows, notes, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), done: doneT };
+}
+function bdDailyLines387(Dd) {   // [{ job, emp, task, h }] — the sheet's rows (and the CSV's)
+  const out = [];
+  for (const j of Dd.jobs) { const by = {}; for (const r of Dd.rows) { const t = Dd.tBy[r.task_id]; if (!t || t.job_id !== j.id) continue; const k = r.employee_id + "|" + r.task_id; by[k] = (by[k] || 0) + r.ms / 3600000; }
+    for (const [k, h] of Object.entries(by).sort((x, y) => y[1] - x[1])) { const [e, t] = k.split("|"); out.push({ j, e, t, h }); } }
+  return out;
+}
+function bdDailyPage387(me, Dd, on) {
+  const L = bdDailyLines387(Dd), prev = phxDate(phxDayStart(Dd.day) - 43200000), next = phxDate(phxDayStart(Dd.day) + 129600000);
+  const body = Dd.jobs.map((j) => { const ls = L.filter((l) => l.j.id === j.id), nts = Dd.notes.filter((n) => (Dd.tBy[n.task_id] || {}).job_id === j.id), fin = Dd.done.filter((t) => t.job_id === j.id);
+    if (!ls.length && !nts.length && !fin.length) return "";
+    return `<div class="bd-c"><div class="bd-h"><h3 style="margin:0"><a href="${bdUrl387(j)}/bill" style="color:#fff;text-decoration:none">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</a></h3><span class="bd-sm">${j.coyote_order ? `Coyote order ${bdEsc387(j.coyote_order)}` : "no Coyote order"} · <b style="color:#fff">${bdH2(ls.reduce((a, l) => a + l.h, 0)).toFixed(2)} h</b></span></div>
+      ${ls.length ? `<table class="bd-t" style="margin-top:6px"><tr><th>Who</th><th>Task</th><th style="text-align:right">Hours</th></tr>${ls.map((l) => `<tr><td>${bdEsc387(klName385(Dd.empBy[l.e]))}</td><td>${bdEsc387((Dd.tBy[l.t] || {}).title || "?")}${(Dd.tBy[l.t] || {}).state === "done" && fin.some((f) => f.id === l.t) ? " &#10003;" : ""}</td><td style="text-align:right">${bdH2(l.h).toFixed(2)}</td></tr>`).join("")}</table>` : ""}
+      ${fin.length ? `<div style="margin-top:6px">${fin.map((t) => `<div>&#10003; Finished: ${bdEsc387(t.title)} <span class="bd-sm">— ${bdEsc387(klName385(Dd.empBy[t.done_by]))}</span></div>`).join("")}</div>` : ""}
+      ${nts.length ? `<div style="margin-top:8px">${nts.map((n) => `<div style="margin-bottom:4px"><span class="bd-sm">${bdEsc387(klName385(Dd.empBy[n.author_id]))} · ${bdEsc387((Dd.tBy[n.task_id] || {}).title || "")}:</span> ${bdEsc387(n.note)}</div>`).join("")}</div>` : ""}</div>`; }).join("");
+  return bdShell387(me, `Build daily sheet ${Dd.day}`, `
+  <div class="bd-h"><h2 style="margin:6px 0">Build daily sheet <span class="bd-sm">${Dd.day}</span></h2>
+    <div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a class="bd-a" href="/build/daily?date=${prev}">&#8592;</a><form method="get" style="display:inline"><input class="bd-in" type="date" name="date" value="${Dd.day}" onchange="this.form.submit()"></form><a class="bd-a" href="/build/daily?date=${next}">&#8594;</a>
+      <button class="b" onclick="window.print()">Print</button><a class="bd-a" href="/build/daily.csv?date=${Dd.day}">Excel (CSV)</a><a class="bd-a" href="/build/billing">Billing</a></div></div>
+  <div class="bd-sm" style="margin-bottom:10px">Every build job's hours that day by person and task (exact), what got finished, and the crew's notes — for entering into Coyote.</div>
+  ${body || '<div class="bd-c bd-sm">No build-job time that day.</div>'}`, on);
+}
+const bdCsv387 = (x) => { let s2 = String(x == null ? "" : x); if (/^[=+\-@]/.test(s2) && isNaN(Number(s2))) s2 = "'" + s2; return /[",\n]/.test(s2) ? '"' + s2.replace(/"/g, '""') + '"' : s2; };
 // Kailey's Labor by job — Build's billable jobs for a pay period: hours by day and person (exact), the job total rounded ONCE to the
 // quarter hour (Daniel 11/18 09:25), the "Billed in Coyote" tick, and hours worked after the tick marked new
 async function klLaborData385(period) {
@@ -22286,7 +22557,125 @@ self.addEventListener("notificationclick", (e) => {
       const nowB = new Date();
       const jobB = async (id) => { if (!isUuid(id)) return null; const [j] = await db(`kill_job?select=*&id=eq.${id}`); return j && j.kind !== "shop" ? j : null; };
       const nextNoB = async () => { const [m] = await db(`kill_job?select=job_no&order=job_no.desc&limit=1`); return (m ? Number(m.job_no) || 0 : 0) + 1; };
-
+      // ===== Block 387b: job time, the daily sheet, billing (admins + Kailey — edB) =====
+      if ((url.pathname === "/build/billing" || url.pathname === "/build/daily" || url.pathname === "/build/daily.csv" || /^\/build\/[^/]+\/(time|bill|bill\.csv)$/.test(url.pathname)) && req.method === "GET") {
+        if (!edB) { res.writeHead(302, { Location: "/build" }); return res.end(); }
+        if (url.pathname === "/build/billing") return send(200, "text/html; charset=utf-8", bdBillListPage387(meB, await bdBillListData387(), onB));
+        if (url.pathname === "/build/daily" || url.pathname === "/build/daily.csv") {
+          const dq = String(url.searchParams.get("date") || ""); const day = /^\d{4}-\d{2}-\d{2}$/.test(dq) ? dq : phxDate(Date.now());
+          const Dd = await bdDailyData387(day);
+          if (url.pathname === "/build/daily.csv") {
+            const lines = ["Date,Job #,Job,Customer,Coyote customer,Coyote order,Employee,Task,Hours (exact),Finished that day"];
+            for (const l of bdDailyLines387(Dd)) lines.push([day, klNo385(l.j), l.j.title, l.j.customer, l.j.coyote_customer, l.j.coyote_order, klName385(Dd.empBy[l.e]), (Dd.tBy[l.t] || {}).title || "", bdH2(l.h).toFixed(2), Dd.done.some((t) => t.id === l.t) ? "yes" : ""].map(bdCsv387).join(","));
+            res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="build-daily_${day}.csv"`, "cache-control": "no-store" });
+            return res.end("﻿" + lines.join("\n"));
+          }
+          return send(200, "text/html; charset=utf-8", bdDailyPage387(meB, Dd, onB));
+        }
+        const mB = /^\/build\/([^/]+)\/(time|bill|bill\.csv)$/.exec(url.pathname); let noB2 = ""; try { noB2 = decodeURIComponent(mB[1]); } catch (eB2) { noB2 = ""; }
+        const D = await bdJobData387(noB2); if (!D) { res.writeHead(302, { Location: "/build" }); return res.end(); }
+        D.tasks = D.tasksAll;   // Fable audit: time on a task that was later cancelled is still time on the job (it was missing from the page but counted on the bill)
+        if (mB[2] === "time") {
+          const dOk = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")), tdy = phxDate(Date.now());
+          const win = { to: dOk(url.searchParams.get("to")) ? url.searchParams.get("to") : tdy }; win.from = dOk(url.searchParams.get("from")) ? url.searchParams.get("from") : phxDate(phxDayStart(win.to) - 13 * 86400000 + 43200000);
+          const ids = D.tasks.map((t) => t.id), wk = ids.length ? await klIn385(`kill_work?select=id,task_id,employee_id,started_at,ended_at,voided,fixed_by,fix_note&voided=is.false&task_id=in.(`, ids, `&order=started_at.asc,id.asc`) : [];
+          return send(200, "text/html; charset=utf-8", bdTimePage387(meB, D, await bdStints387(wk, phxDayStart(win.from), phxDayStart(win.to) + 86400000), onB, win));
+        }
+        const B = await bdBillData387(D);
+        const tq = String(url.searchParams.get("through") || ""); const through = /^\d{4}-\d{2}-\d{2}$/.test(tq) ? tq : phxDate(Date.now() - 86400000);   // Fable audit: yesterday — a bill covers whole days, and today isn't finished
+        if (mB[2] === "bill.csv") {
+          const tBy = Object.fromEntries(D.tasks.map((t) => [t.id, t])), g = bdGroup387(B.W.rows.filter((r) => r.day >= B.sinceDay && r.day <= through));
+          const lines = ["Job #,Job,Customer,Coyote customer,Coyote order,Date,Employee,Task,Hours (exact)"];
+          for (const d of Object.keys(g).sort()) for (const [k, h] of Object.entries(g[d])) { const [e, t] = k.split("|"); lines.push([klNo385(D.j), D.j.title, D.j.customer, D.j.coyote_customer, D.j.coyote_order, d, klName385(D.empBy[e]), (tBy[t] || {}).title || "", bdH2(h).toFixed(2)].map(bdCsv387).join(",")); }
+          const ex = B.W.rows.filter((r) => r.day >= B.sinceDay && r.day <= through).reduce((a, r) => a + r.ms, 0) / 3600000;
+          lines.push(["", "", "", "", "", "", "TOTAL exact", "", bdH2(ex).toFixed(2)].map(bdCsv387).join(","), ["", "", "", "", "", "", `TO BILL (rounded once to ${B.unit} min)`, "", bdRound387(ex, B.unit).toFixed(2)].map(bdCsv387).join(","));
+          res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${klNo385(D.j)}_since-last-bill_through_${through}.csv"`, "cache-control": "no-store" });
+          return res.end("﻿" + lines.join("\n"));
+        }
+        return send(200, "text/html; charset=utf-8", bdBillPage387(meB, D, B, onB, through));
+      }
+      if (url.pathname === "/api/bjob/unit" && req.method === "POST") {
+        const b = await body(req); const u = Number(b.unit); if (![15, 30, 60].includes(u)) return json(400, { ok: false, error: "15, 30 or 60 minutes" });
+        const was = await bdUnit387();
+        await db(`shop_setting?key=eq.build_bill_unit`, { method: "DELETE" }); await db("shop_setting", { method: "POST", body: JSON.stringify({ key: "build_bill_unit", value: String(u) }) });
+        logEvent("build.bill_unit", meB.id, { from: was, to: u }); return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/bill" && req.method === "POST") {
+        const b = await body(req); const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const bills = await db(`job_bill?select=*&job_id=eq.${j0.id}&order=bill_no.asc`); const live = bills.filter((x) => !x.voided), last = live[live.length - 1] || null;
+        if (b.action === "void") {
+          if (!last || last.id !== b.bill_id) return json(400, { ok: false, error: "Only the latest bill can be undone" });
+          await db(`job_bill?id=eq.${last.id}`, { method: "PATCH", body: JSON.stringify({ voided: true, voided_by: meB.id, voided_at: nowB.toISOString() }) });
+          logEvent("build.bill_voided", meB.id, { job_id: j0.id, bill_no: last.bill_no, hours_billed: last.hours_billed, coyote_invoice: last.coyote_invoice }); return json(200, { ok: true });
+        }
+        if (b.action !== "record") return json(400, { ok: false, error: "Unknown action" });
+        if (j0.billable === false) return json(400, { ok: false, error: "This job is marked Not billed" });
+        const through = /^\d{4}-\d{2}-\d{2}$/.test(String(b.through || "")) ? b.through : null; if (!through || through >= phxDate(Date.now())) return json(400, { ok: false, error: "Bill through yesterday or earlier — today isn't finished yet (anything worked later today would land inside this bill and never show as unbilled)" });
+        const periodTo = phxDayStart(through) + 86400000, periodFrom = last ? new Date(last.period_to).getTime() : null;
+        if (periodFrom != null && periodTo <= periodFrom) return json(400, { ok: false, error: `Bill #${last.bill_no} already covers through ${phxDate(periodFrom - 1)}` });
+        const ts = await db(`kill_task?select=id&job_id=eq.${j0.id}&limit=5000`);
+        const W = await bdJobWork387(ts.map((t) => t.id), periodFrom || 0, periodTo);
+        const exact = W.rows.reduce((a, r) => a + r.ms, 0) / 3600000; if (!(exact > 0)) return json(400, { ok: false, error: "No unbilled time through that date" });
+        if (b.expect != null && Math.abs(bdH2(exact) - Number(b.expect)) >= 0.01) return json(409, { ok: false, error: `The hours changed while you were looking (now ${bdH2(exact).toFixed(2)} h) — reload and check again` });
+        const unit = await bdUnit387(), billed = bdRound387(exact, unit);
+        const snap = {}; for (const r of W.rows) { const k = r.task_id + "|" + r.employee_id + "|" + r.day; snap[k] = (snap[k] || 0) + r.ms / 3600000; }
+        const no = (bills.length ? Math.max(...bills.map((x) => x.bill_no)) : 0) + 1;
+        await db("job_bill", { method: "POST", body: JSON.stringify({ job_id: j0.id, bill_no: no, period_from: periodFrom == null ? null : new Date(periodFrom).toISOString(), period_to: new Date(periodTo).toISOString(), hours_exact: Math.round(exact * 10000) / 10000, unit_minutes: unit, hours_billed: billed,
+          coyote_invoice: String(b.invoice || "").trim().slice(0, 40), note: String(b.note || "").trim().slice(0, 300), snapshot: Object.entries(snap).map(([k, h]) => { const [task, emp, day] = k.split("|"); return { task, emp, day, h: Math.round(h * 10000) / 10000 }; }), billed_by: meB.id, billed_at: nowB.toISOString(), voided: false }) });
+        logEvent("build.billed", meB.id, { job_id: j0.id, job_no: j0.job_no, bill_no: no, through, hours_exact: bdH2(exact), hours_billed: billed, unit, coyote_invoice: String(b.invoice || "").trim() });
+        return json(200, { ok: true, bill_no: no, billed });
+      }
+      if (url.pathname === "/api/bjob/time" && req.method === "POST") {
+        // Fable audit: fixes work on a STINT (one real stretch of clock time), carved out of its work row — see bdStints387.
+        const b = await body(req); const act = String(b.action || ""), note0 = String(b.note || "").trim().slice(0, 200), nowMsT = Date.now();
+        const stampNote = (what) => `Job time — ${what}${note0 ? `: ${note0}` : ""} (${klName385(meB)})`;
+        const taskOnJob = async (id, any) => { if (!isUuid(id)) return null; const [t] = await db(`kill_task?select=id,job_id,title,state&id=eq.${id}`); if (!t || !t.job_id || (!any && ["cancelled", "declined"].includes(t.state))) return null; const j = await jobB(t.job_id); return j ? { t, j } : null; };
+        const newRow = (tj, empId, a, z, back) => db("kill_work", { method: "POST", body: JSON.stringify({ task_id: tj.t.id, employee_id: empId, started_at: new Date(a).toISOString(), ended_at: new Date(z).toISOString(), end_reason: "fix", billable: tj.j.billable !== false, voided: false, back: back || null, fixed_by: meB.id, fixed_at: nowB.toISOString(), fix_note: note0 || "fixed" }) });
+        if (act === "add") {
+          const tj = await taskOnJob(b.task_id); if (!tj) return json(400, { ok: false, error: "Pick a task on a build job" });
+          const [e] = isUuid(b.emp_id) ? await db(`employee?select=id,first_name,last_name,active&id=eq.${b.emp_id}`) : []; if (!e) return json(400, { ok: false, error: "Who worked it?" });
+          const a = bdPhxIn387(b.from), z = Math.min(bdPhxIn387(b.to), nowMsT);   // Block 387b (Opus re-audit): the current minute's box can't reach into the future
+          if (!(a > 0 && z > a && z - a <= 16 * 3600000 && z <= nowMsT + 60000 && a >= nowMsT - 120 * 86400000)) return json(400, { ok: false, error: "Check the times — From before To, up to 16 hours, not in the future" });
+          const chk = await bdSetLine387(e.id, a, z, KL_LINE385, {}, meB.id, "", true); if (!chk.ok) return json(400, chk);
+          const r = await bdSetLine387(e.id, a, z, KL_LINE385, {}, meB.id, stampNote(`${klName385(e)} on “${tj.t.title}” ${bdPhxHM387(a)}–${bdPhxHM387(z)}`), false); if (!r.ok) return json(400, r);
+          const was = await bdCarve387(e.id, a, z, meB.id, note0 || "made room for added time");   // that stretch is THIS task's now — not shared with whatever else they had open
+          await newRow(tj, e.id, a, z, { ...chk.back, label: "" });
+          logEvent("build.time_added", meB.id, { job_id: tj.j.id, task_id: tj.t.id, employee_id: e.id, from: new Date(a).toISOString(), to: new Date(z).toISOString(), note: note0, punches: r, carved: was });
+          return json(200, { ok: true });
+        }
+        if (!isUuid(b.work_id)) return json(400, { ok: false, error: "Which time?" });
+        const [w] = await db(`kill_work?select=*&id=eq.${b.work_id}&voided=is.false`); if (!w) return json(404, { ok: false, error: "That time isn't there anymore — reload" });
+        const cur = await taskOnJob(w.task_id, true); if (!cur) return json(400, { ok: false, error: "That time isn't on a build job" });
+        const wS = new Date(w.started_at).getTime(), wE = w.ended_at ? new Date(w.ended_at).getTime() : nowMsT;
+        const sS = Number(b.s), sE = Number(b.e);
+        if (!(sS >= wS - 1000 && sE <= wE + 1000 && sE - sS >= 1000)) return json(409, { ok: false, error: "That stretch changed — reload the page" });
+        if (!w.ended_at && sE > nowMsT - 90000) return json(400, { ok: false, error: "They're on it right now — it can be fixed once they stop" });
+        const [eW] = await db(`employee?select=id,first_name,last_name,department,lines&id=eq.${w.employee_id}`);
+        const back = w.back && w.back.line_id != null && Number(w.back.line_id) !== KL_LINE385 ? { line: Number(w.back.line_id), extra: { fix_build_id: w.back.fix_build_id || null, body_task_id: w.back.body_task_id || null, wh_task_id: w.back.wh_task_id || null } } : { line: klHome385(eW || {}), extra: {} };
+        const revert = async (pieces, why) => { for (const [s, t] of pieces) for (const [s2, t2] of await bdOnKill387(w.employee_id, s, t, null)) { const r = await bdSetLine387(w.employee_id, s2, t2, back.line, back.extra, meB.id, stampNote(why), false); if (!r.ok) return r; } return { ok: true }; };
+        if (act === "remove") {
+          const was = await bdCarve387(w.employee_id, sS, sE, meB.id, note0 || "removed", w.id);
+          const r = await revert([[sS, sE]], `removed ${bdPhxHM387(sS)}–${bdPhxHM387(sE)} from “${cur.t.title}”`); if (!r.ok) return json(400, r);
+          logEvent("build.time_removed", meB.id, { job_id: cur.j.id, task_id: cur.t.id, employee_id: w.employee_id, work_id: w.id, from: new Date(sS).toISOString(), to: new Date(sE).toISOString(), note: note0, was });
+          return json(200, { ok: true });
+        }
+        if (act !== "fix") return json(400, { ok: false, error: "Unknown action" });
+        const tj = b.task_id && b.task_id !== w.task_id ? await taskOnJob(b.task_id) : cur; if (!tj) return json(400, { ok: false, error: "Pick a task on a build job" });
+        // the form's boxes are to the minute: an untouched box means "as it was" (to the second), never a few seconds shaved off
+        const nA = b.from && b.from !== bdLocal387(sS) ? bdPhxIn387(b.from) : sS, nZ = b.to && b.to !== bdLocal387(sE) ? Math.min(bdPhxIn387(b.to), nowMsT) : sE;
+        const moved = tj.t.id !== w.task_id, retimed = nA !== sS || nZ !== sE;
+        if (!moved && !retimed) return json(400, { ok: false, error: "Nothing changed" });
+        const adds = retimed ? bdMinus387([nA, nZ], [sS, sE]).filter(([x, y]) => y - x >= 1000) : [], rems = retimed ? bdMinus387([sS, sE], [nA, nZ]).filter(([x, y]) => y - x >= 1000) : [];
+        if (!(nA > 0 && nZ > nA && nZ <= nowMsT + 60000 && nA >= nowMsT - 120 * 86400000) || adds.some(([x, y]) => y - x > 16 * 3600000)) return json(400, { ok: false, error: "Check the times — From before To, not in the future, at most 16 hours added" });
+        for (const [x, y] of adds) { const c = await bdSetLine387(w.employee_id, x, y, KL_LINE385, {}, meB.id, "", true); if (!c.ok) return json(400, c); }
+        const was = await bdCarve387(w.employee_id, sS, sE, meB.id, note0 || (moved ? "moved" : "times changed"), w.id);   // the old stretch leaves its row
+        const r1 = await revert(rems, `“${cur.t.title}” now ${bdPhxHM387(nA)}–${bdPhxHM387(nZ)}`); if (!r1.ok) return json(400, r1);
+        for (const [x, y] of adds) { const r2 = await bdSetLine387(w.employee_id, x, y, KL_LINE385, {}, meB.id, stampNote(`“${tj.t.title}” now ${bdPhxHM387(nA)}–${bdPhxHM387(nZ)}`), false); if (!r2.ok) return json(400, r2); }
+        const was2 = await bdCarve387(w.employee_id, nA, nZ, meB.id, note0 || "made room for fixed time");   // …and the new stretch is this task's alone
+        await newRow(tj, w.employee_id, nA, nZ, w.back);
+        logEvent("build.time_fixed", meB.id, { job_id: cur.j.id, to_job_id: tj.j.id, work_id: w.id, employee_id: w.employee_id, was: { task_id: w.task_id, from: new Date(sS).toISOString(), to: new Date(sE).toISOString() }, now: { task_id: tj.t.id, from: new Date(nA).toISOString(), to: new Date(nZ).toISOString() }, note: note0, rows: was.concat(was2) });
+        return json(200, { ok: true });
+      }
       // ---- pages ----
       if (url.pathname === "/build" && req.method === "GET") {
         const st = ["current", "done", "cancelled"].includes(url.searchParams.get("st")) ? url.searchParams.get("st") : "current";
@@ -22341,13 +22730,17 @@ self.addEventListener("notificationclick", (e) => {
           return json(200, { ok: true, id: jr.id, url: bdUrl387(jr) });
         }
         if (!j0) return json(400, { ok: false, error: "Which job?" });
+        if (act === "billable") {   // Block 387b: "Not billed (warranty / comeback)"
+          const v = b.billable !== false; await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ billable: v, updated_at: nowB.toISOString() }) });
+          logEvent("build.job_billable", meB.id, { job_id: j0.id, title: j0.title, billable: v, was: j0.billable }); return json(200, { ok: true });
+        }
         if (["done", "hold", "open", "cancel"].includes(act)) {
           const status = act === "cancel" ? "cancelled" : act;
           if (status === "cancelled") { const ts = await db(`kill_task?select=id&job_id=eq.${j0.id}`); const h = ts.length ? await klHours385({ taskIds: ts.map((t) => t.id) }, 0, Date.now() + 60000) : [];
             if (h.some((x) => x.ms > 0)) return json(400, { ok: false, error: "Time has been worked on this job — finish it or put it on hold instead" }); }
           await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ status, ...(status === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : status === "open" ? { done_at: null, done_by: null } : {}), updated_at: nowB.toISOString() }) });
           let offB = 0;   // Fable audit: a cancelled job's open tasks must not sit on the crew's Kill List waiting to be started
-          if (status === "cancelled") { const hit = await db(`kill_task?job_id=eq.${j0.id}&state=in.(open,requested)`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) }); offB = Array.isArray(hit) ? hit.length : 0; }
+          if (status === "cancelled") { const hit = await db(`kill_task?job_id=eq.${j0.id}&state=in.(open,requested,planned)`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) }); offB = Array.isArray(hit) ? hit.length : 0; }
           if (offB) logEvent("build.job_tasks_cancelled", meB.id, { job_id: j0.id, title: j0.title, tasks: offB });
           logEvent(j0.status === "done" && status === "open" ? "build.job_reopened" : "build.job_" + status, meB.id, { job_id: j0.id, title: j0.title, was: j0.status });
           return json(200, { ok: true });
@@ -22394,7 +22787,8 @@ self.addEventListener("notificationclick", (e) => {
           for (const l of lib) if (want.has(l.id) && !have.has(l.id)) rows.push({ job_id: j0.id, lib_id: l.id, name: l.name, sort: (s += 10), removed: false, created_by: meB.id });
           const nm = String(b.name || "").trim().slice(0, 80); if (nm) rows.push({ job_id: j0.id, name: nm, sort: (s += 10), removed: false, created_by: meB.id });
           if (!rows.length) return json(400, { ok: false, error: "Tick a phase (or type a name)" });
-          await db("job_phase", { method: "POST", body: JSON.stringify(rows) });
+          const madeP = await db("job_phase", { method: "POST", body: JSON.stringify(rows) });
+          if (!j0.current_phase_id && Array.isArray(madeP) && madeP[0] && !cur.length) await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ current_phase_id: madeP[0].id }) });   // Block 387b: a new build starts in its first phase
           logEvent("build.phases_added", meB.id, { job_id: j0.id, names: rows.map((r) => r.name) });
           return json(200, { ok: true });
         }
@@ -22402,10 +22796,13 @@ self.addEventListener("notificationclick", (e) => {
         const [p] = await db(`job_phase?select=*&id=eq.${b.id}&removed=is.false`); if (!p) return json(404, { ok: false, error: "That phase isn't there anymore" });
         if (act === "rename") { const nm = String(b.name || "").trim().slice(0, 80); if (!nm) return json(400, { ok: false, error: "Give it a name" });
           await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ name: nm }) }); logEvent("build.phase_renamed", meB.id, { job_id: p.job_id, phase_id: p.id, from: p.name, to: nm }); return json(200, { ok: true }); }
-        if (act === "done" || act === "undone") { await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify(act === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : { done_at: null, done_by: null }) });
-          logEvent("build.phase_" + act, meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name }); return json(200, { ok: true }); }
+        if (act === "here") { const [jh] = await db(`kill_job?select=id,current_phase_id&id=eq.${p.job_id}`);   // Block 387b (Daniel 09:35): where the build is now
+          await db(`kill_job?id=eq.${p.job_id}`, { method: "PATCH", body: JSON.stringify({ current_phase_id: p.id, updated_at: nowB.toISOString() }) });
+          logEvent("build.phase_now", meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name, was: jh ? jh.current_phase_id : null }); return json(200, { ok: true }); }
         if (act === "remove") { const [t] = await db(`kill_task?select=id&phase_id=eq.${p.id}&limit=1`); if (t) return json(400, { ok: false, error: "Move or remove its tasks first" });
-          await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ removed: true }) }); logEvent("build.phase_removed", meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name }); return json(200, { ok: true }); }
+          await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ removed: true }) });
+          await db(`kill_job?id=eq.${p.job_id}&current_phase_id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ current_phase_id: null }) });   // Block 387b
+          logEvent("build.phase_removed", meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name }); return json(200, { ok: true }); }
         if (act === "up" || act === "down") {
           const peers = await db(`job_phase?select=id,sort&job_id=eq.${p.job_id}&removed=is.false&order=sort.asc,created_at.asc`);
           const i = peers.findIndex((x) => x.id === p.id), k = act === "up" ? i - 1 : i + 1; if (i < 0 || k < 0 || k >= peers.length) return json(200, { ok: true });
@@ -22420,8 +22817,8 @@ self.addEventListener("notificationclick", (e) => {
       const phaseOfB = async (jobId, pid) => { if (!pid) return null; if (!isUuid(pid)) return undefined; const [p] = await db(`job_phase?select=id,job_id&id=eq.${pid}&removed=is.false`); return p && p.job_id === jobId ? p : undefined; };
       const newTasksB = async (j0, rows) => {   // Kill List tasks, assigned to the Build department, at the end of the open list
         const peers = await db(`kill_task?select=sort&state=eq.open&order=sort.desc&limit=1`); let s = peers[0] ? Number(peers[0].sort) || 0 : 0;
-        const made = await db("kill_task", { method: "POST", body: JSON.stringify(rows.map((r) => ({ job_id: j0.id, title: r.title, est_hours: r.est, phase_id: r.phase_id, lib_id: r.lib_id || null, depts: ["Build"], state: "open", sort: (s += 10), created_by: meB.id }))) });
-        if (made.length) db("event_log", { method: "POST", body: JSON.stringify(made.map((t) => ({ event_type: "kill.added", actor_id: meB.id, payload: { task_id: t.id, title: t.title, job_id: j0.id, phase_id: t.phase_id, lib_id: t.lib_id, depts: ["Build"], via: "build" } }))) }).catch((e) => console.error("event_log write failed:", e.message));   // Fable audit: one write for the batch
+        const made = await db("kill_task", { method: "POST", body: JSON.stringify(rows.map((r) => ({ job_id: j0.id, title: r.title, est_hours: r.est, phase_id: r.phase_id, lib_id: r.lib_id || null, depts: [], mgr_depts: [], people: [], state: "planned", sort: (s += 10), created_by: meB.id }))) });   // Block 387b (Daniel 09:35): PLANNED — on nobody's Kill List until Ross assigns it
+        if (made.length) db("event_log", { method: "POST", body: JSON.stringify(made.map((t) => ({ event_type: "kill.added", actor_id: meB.id, payload: { task_id: t.id, title: t.title, job_id: j0.id, phase_id: t.phase_id, lib_id: t.lib_id, state: "planned", via: "build" } }))) }).catch((e) => console.error("event_log write failed:", e.message));   // Fable audit: one write for the batch
         return made;
       };
       const estB = (v) => v === "" || v == null ? null : Math.max(0, Math.min(999, Math.round((Number(v) || 0) * 100) / 100));
@@ -22442,12 +22839,41 @@ self.addEventListener("notificationclick", (e) => {
         await newTasksB(j0, [{ title, est: estB(b.est_hours), phase_id: ph ? ph.id : null }]);
         return json(200, { ok: true });
       }
+      // Block 387b (Daniel 09:35): Ross puts planned tasks on the Kill List when it's time — the Build department, a person (any
+      // department can help), or back to planned (only while nobody has worked on it). Bells only when the Kill List switch is ON.
+      if (url.pathname === "/api/bjob/assign" && req.method === "POST") {
+        const b = await body(req); const ids = [...new Set(klArr385(b.ids).filter(isUuid))].slice(0, 400); if (!ids.length) return json(400, { ok: false, error: "Which tasks?" });
+        const to = String(b.to || "");
+        const [ts, emps] = await Promise.all([klIn385(`kill_task?select=id,job_id,title,state&id=in.(`, ids, `&order=id.asc`), db(`employee?select=id,first_name,last_name,department,role,active&active=is.true`)]);
+        if (!ts.length || ts.some((t) => !t.job_id)) return json(400, { ok: false, error: "Those tasks aren't on a build job" });
+        const jobs = await klIn385(`kill_job?select=id,job_no,title,kind&id=in.(`, [...new Set(ts.map((t) => t.job_id))], `&order=id.asc`); if (jobs.some((j) => j.kind === "shop")) return json(400, { ok: false, error: "Those tasks aren't on a build job" });
+        let patch, who = "";
+        if (to === "planned") {
+          if (ts.some((t) => t.state !== "open")) return json(400, { ok: false, error: "Only an open task can go back to planned" });
+          const worked = await klIn385(`kill_work?select=task_id&voided=is.false&task_id=in.(`, ts.map((t) => t.id), `&limit=1`);
+          if (worked.length) return json(400, { ok: false, error: "Someone has worked on it — it stays on the Kill List" });
+          patch = { state: "planned", depts: [], mgr_depts: [], people: [] };
+        } else {
+          if (ts.some((t) => !["planned", "open"].includes(t.state))) return json(400, { ok: false, error: "Only planned or open tasks can be assigned" });
+          const m = /^(dept|emp):(.+)$/.exec(to); if (!m) return json(400, { ok: false, error: "Assign to whom?" });
+          if (m[1] === "dept") { if (!KL_DEPTS385.includes(m[2])) return json(400, { ok: false, error: "Unknown department" }); patch = { state: "open", depts: [m[2]], mgr_depts: [], people: [] }; who = m[2] + " department"; }
+          else { const e = emps.find((x) => x.id === m[2]); if (!e) return json(400, { ok: false, error: "That person isn't active" }); patch = { state: "open", depts: [], mgr_depts: [], people: [e.id] }; who = klName385(e); }
+        }
+        for (let i = 0; i < ts.length; i += 60) await db(`kill_task?id=in.(${ts.slice(i, i + 60).map((t) => t.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ ...patch, updated_at: nowB.toISOString() }) });   // Fable audit: 60 at a time (a whole phase of ids doesn't fit one address)
+        logEvent(to === "planned" ? "build.tasks_unassigned" : "build.tasks_assigned", meB.id, { job_ids: jobs.map((j) => j.id), task_ids: ts.map((t) => t.id), to, n: ts.length, was: ts.map((t) => t.state) });
+        if (to !== "planned" && (await klOn385())) {
+          const rec = emps.filter((e) => e.id !== meB.id && (patch.people.includes(e.id) || patch.depts.includes(e.department))).map((e) => e.id);
+          const fresh = ts.filter((t) => t.state === "planned"), j0 = jobs[0];
+          if (rec.length && fresh.length) void notify("kill.assigned", rec, fresh.length === 1 ? `Kill List: ${fresh[0].title}` : `Kill List: ${fresh.length} new tasks`, `${klName385(meB)} put ${fresh.length === 1 ? "it" : "them"} on your list${j0 ? ` — ${klNo385(j0)} ${j0.title}` : ""}.`, "/kill");
+        }
+        return json(200, { ok: true, n: ts.length, who });
+      }
       if (url.pathname === "/api/bjob/task" && req.method === "POST") {
         const b = await body(req); if (!isUuid(b.id)) return json(400, { ok: false, error: "Which task?" });
         const [t] = await db(`kill_task?select=id,job_id,title,est_hours,phase_id,state&id=eq.${b.id}`); const j0 = t && t.job_id ? await jobB(t.job_id) : null;
         if (!t || !j0) return json(404, { ok: false, error: "That task isn't on a build job" });
         if (b.remove === true) {   // Fable audit: a wrong tick from the library has to come back off — only while nothing has been worked on it
-          if (!["open", "requested"].includes(t.state)) return json(400, { ok: false, error: "That task isn't open" });
+          if (!["open", "requested", "planned"].includes(t.state)) return json(400, { ok: false, error: "That task isn't open" });
           const [w] = await db(`kill_work?select=id&task_id=eq.${t.id}&voided=is.false&limit=1`);
           if (w) return json(400, { ok: false, error: "Someone has worked on this one — finish or cancel it from the Kill List so the time is kept" });
           await db(`kill_task?id=eq.${t.id}`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) });
@@ -22988,6 +23414,7 @@ self.addEventListener("notificationclick", (e) => {
       }
       if (url.pathname === "/killlist/labor" || url.pathname === "/killlist/labor.csv") {
         if (!(admK || (meK.role === "manager" && meK.department === "Accounting"))) { res.writeHead(302, { Location: "/home" }); return res.end(); }
+        if (url.searchParams.get("old") !== "1") { res.writeHead(302, { Location: "/build/billing" }); return res.end(); }   // Block 387b: build billing lives on Build → Billing (?old=1 keeps the old report reachable)
         const period = payPeriod(url.searchParams);
         const d = await klLaborData385(period);
         if (url.pathname === "/killlist/labor.csv") {
