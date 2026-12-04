@@ -565,6 +565,19 @@ async function bdOn387() {   // rides the 60 s read memory
 }
 if (DB_READY) { setTimeout(() => { bdOn387().catch(() => {}); }, 4000); setInterval(() => { bdOn387().catch(() => {}); }, 5 * 60 * 1000); }   // the crew's "Build jobs" link is right after a restart (the switch flip also sets it at once)
 const bdMoney387 = (me) => Boolean(me && (me.role === "admin" || (me.role === "manager" && me.department === "Accounting")));   // estimates, hours, Coyote #s, contract, job edits
+// Block 387c (Plan 104 §11 note 3): at End of day, the build tasks they're still on (open work rows) that have no note from them today
+async function bdEodAsk387(empId) {
+  const open = await db(`kill_work?select=task_id&employee_id=eq.${empId}&ended_at=is.null&voided=is.false&limit=20`); if (!open.length) return null;
+  const ids = [...new Set(open.map((w) => w.task_id))];
+  const [ts, ns] = await Promise.all([db(`kill_task?select=id,title,job_id,state&id=in.(${ids.join(",")})`), db(`kill_note?select=task_id&author_id=eq.${empId}&task_id=in.(${ids.join(",")})&created_at=gte.${new Date(phxDayStart(phxDate(Date.now()))).toISOString()}`)]);
+  const jIds = [...new Set(ts.map((t) => t.job_id).filter(Boolean))]; if (!jIds.length) return null;
+  const js = await db(`kill_job?select=id,job_no,kind&id=in.(${jIds.join(",")})`), jBy = Object.fromEntries(js.map((j) => [j.id, j])), noted = new Set(ns.map((n) => n.task_id));
+  const tasks = ts.filter((t) => t.state === "open" && jBy[t.job_id] && jBy[t.job_id].kind !== "shop" && !noted.has(t.id)).slice(0, 3).map((t) => ({ id: t.id, title: t.title, job: klNo385(jBy[t.job_id]) }));
+  return tasks.length ? { tasks } : null;
+}
+const BD_FIRST_NO387 = 4319;   // Block 387c (Daniel 12/4 10:42 "i dont like the j- number starts at 0001 … how about 4319")
+const BD_HOW387 = { phone: "Phone", email: "Email", in_person: "In person", company: "Company approved" };   // Block 387c: how the customer approved a change
+const bdCanGot387 = (me, m) => Boolean(me && (bdMoney387(me) || (me.role === "manager" && ["Build", "Warehouse"].includes(me.department)) || (m && m.reported_by === me.id)));   // who can mark a missing part "Got it"
 const bdAdmin387 = (me) => Boolean(me && me.role === "admin");   // the library
 const BD_KINDS387 = { full_build: "Full build", upgrade: "Upgrade", service: "In & out service" };   // "shop" is retired for Build jobs (Plan 104 §5a)
 const BD_STATUS387 = { open: "In the shop", hold: "On hold", done: "Finished", cancelled: "Cancelled" };
@@ -574,7 +587,13 @@ const bdUrl387 = (j) => `/build/${encodeURIComponent(klNo385(j))}`;
 function bdPhaseNow387(phases, curId) {   // Block 387b (Daniel 12/4 09:35): the phase the job is IN now — set by Ross, never "completed"
   const live = phases.filter((p) => !p.removed).sort((a, b) => Number(a.sort) - Number(b.sort)); const i = curId ? live.findIndex((p) => p.id === curId) : -1;
   return { n: live.length, i, cur: i < 0 ? null : live[i] }; }
-function bdShell387(me, title, inner, on) {
+// Fable audit (Daniel 12/4 11:04 "build jobs navigation isn't fluid all the way around … make it the same throughout the pages"):
+// ONE row of tabs, drawn by the shell on every Build page, same order, the current one lit. The crew has one page → no row.
+function bdTabs387(me, tab) {
+  const tabs = [["jobs", "/build", "&#128295; Build jobs"], ...(bdMoney387(me) ? [["daily", "/build/daily", "Daily sheet"], ["billing", "/build/billing", "Billing"]] : []), ...(bdAdmin387(me) ? [["library", "/build/library", "Task library"]] : [])];
+  return tabs.length < 2 ? "" : `<div class="bd-tabs noprint">${tabs.map(([k, href, label]) => `<a class="bd-a${k === tab ? " on" : ""}" href="${href}"${k === tab ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</div>`;
+}
+function bdShell387(me, title, inner, on, tab) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <meta name="robots" content="noindex, nofollow"><title>${bdEsc387(title)}</title>${style}
@@ -598,6 +617,7 @@ function bdShell387(me, title, inner, on) {
   details.bd-d>summary{cursor:pointer;color:#5eaeff;font-weight:600;padding:4px 0}
   .wrap button.b{background:#2c2c2e;color:#fff;border:1px solid #3a3a3c;border-radius:10px;padding:8px 14px;font-size:.95rem;cursor:pointer;min-height:38px}.wrap button.b:disabled{opacity:.5}
   .wrap button.b.go{background:#1f6f3a;border-color:#2a8a4a;color:#fff;font-weight:700;padding:10px 18px;font-size:1rem}   /* Fable audit (Daniel 12/4 10:08: "the create the job button looks terrible and is impossible to read") */
+  .bd-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.bd-tabs a.bd-a{font-weight:600}
   a.bd-a{display:inline-block;padding:8px 14px;border:1px solid #3a3a3c;border-radius:10px;background:#2c2c2e;color:#fff;text-decoration:none;font-size:.95rem}a.bd-a.on{background:#0a84ff;border-color:#0a84ff}
   @media print{.noprint{display:none!important}body{background:#fff;color:#000}}
 </style></head>
@@ -605,6 +625,7 @@ function bdShell387(me, title, inner, on) {
   <div class="logo">SHOP <span>BOARD</span></div>
   ${nav196(me)}
   ${!on ? `<div class="noprint" style="background:#2a2200;border:1px solid #7a5900;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#ffd60a;font-weight:700">The Build Department switch is OFF — only admins and accounting see this. Set the jobs up now; the crew sees them when it's turned on (Admin console → Features).</div>` : ""}
+  ${bdTabs387(me, tab || "jobs")}
   ${inner}
 </div>
 <script>
@@ -664,7 +685,7 @@ function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
       <td class="bd-sm">${bdEsc387(j.delivery_method || "—")}</td><td>${j.status === "hold" ? '<span class="bd-chip or">On hold</span>' : ""}</td></tr>`; }).join("")}</table>`
     : `<div class="bd-sm" style="padding:10px 0">${st === "current" ? "No build jobs in the shop yet." : "Nothing here."}</div>`;
   return bdShell387(me, "Build jobs", `
-  <div class="bd-h"><h2 style="margin:6px 0">&#128295; Build jobs</h2><div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap">${ed ? `<a class="bd-a" href="/build/daily">Daily sheet</a><a class="bd-a" href="/build/billing">Billing</a>` : ""}${bdAdmin387(me) ? `<a class="bd-a" href="/build/library">Task library</a>` : ""}</div></div>
+  <div class="bd-h"><h2 style="margin:6px 0">${ed ? "Build jobs" : "&#128295; Build jobs"}</h2></div>
   ${ed ? `<details class="bd-c bd-d noprint"${rows.length || st !== "current" ? "" : " open"}><summary>+ New build job</summary><div style="margin-top:10px">${bdJobForm387(null, delivery, nextNo)}</div></details>` : ""}
   <div class="bd-c"><div class="bd-h noprint" style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap">${tab("current", "In the shop")}${tab("done", "Finished")}${tab("cancelled", "Cancelled")}</div>
     <form method="get" action="/build" style="display:flex;gap:6px"><input type="hidden" name="st" value="${bdEsc387(st)}"><input class="bd-in" name="q" value="${bdEsc387(q)}" placeholder="&#128269; J-number, customer, vehicle, Coyote #" maxlength="80"><button class="b">Search</button></form></div>
@@ -673,19 +694,23 @@ function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
 async function bdJobData387(no) {
   const n = bdNoNum387(no); if (n == null) return null;
   const [j] = await db(`kill_job?select=*&job_no=eq.${n}`); if (!j || j.kind === "shop") return null;
-  const [phases, tasks, plib, tlib, delivery, cabs, emps] = await Promise.all([
+  const [phases, tasks, plib, tlib, delivery, cabs, emps, jnotes, missing, changes] = await Promise.all([
     db(`job_phase?select=*&job_id=eq.${j.id}&removed=is.false&order=sort.asc,created_at.asc`),
     dbAll252(`kill_task?select=id,title,state,est_hours,phase_id,lib_id,sort,depts,mgr_depts,people,created_at,done_at,done_by&job_id=eq.${j.id}&order=sort.asc,created_at.asc,id.asc`),
     db(`build_phase_lib?select=id,name,sort&retired=is.false&order=sort.asc,id.asc`).catch(() => []),
     dbAll252(`build_task_lib?select=id,phase_id,name,est_hours,sort&retired=is.false&order=phase_id.asc,sort.asc,id.asc`).catch(() => []),
     db(`pick_list_item?select=label&list_key=eq.delivery_method&retired=is.false&order=sort_order.asc`).catch(() => []),
     klArr385(j.build_ids).length ? db(`build?select=id,order_number,cab_number,state&id=in.(${klArr385(j.build_ids).join(",")})`) : [],
-    db(`employee?select=id,first_name,last_name,department,active,role&order=first_name.asc`)]);
+    db(`employee?select=id,first_name,last_name,department,active,role&order=first_name.asc`),
+    dbAll252(`job_note?select=*&job_id=eq.${j.id}&hidden=is.false&order=created_at.desc,id.asc`).catch(() => []),   // Block 387c
+    db(`job_missing_part?select=*&job_id=eq.${j.id}&got_at=is.null&order=reported_at.desc&limit=500`).catch(() => []),   // Fable audit: only the open ones are shown — don't read years of got parts
+    db(`job_change?select=*&job_id=eq.${j.id}&voided=is.false&order=added_at.asc&limit=500`).catch(() => [])]);
   const live = tasks.filter((t) => !["cancelled", "declined"].includes(t.state));
   const ids = live.map((t) => t.id);
-  const [steps, hrs] = await Promise.all([ids.length ? klIn385(`kill_step?select=task_id,checked_at&cancelled=is.false&task_id=in.(`, ids, `&order=id.asc`) : [], ids.length ? klHours385({ taskIds: ids }, 0, Date.now() + 60000) : []]);
+  const [steps, hrs, tnotes] = await Promise.all([ids.length ? klIn385(`kill_step?select=task_id,checked_at&cancelled=is.false&task_id=in.(`, ids, `&order=id.asc`) : [], ids.length ? klHours385({ taskIds: ids }, 0, Date.now() + 60000) : [],
+    ids.length ? klIn385(`kill_note?select=id,task_id,author_id,note,created_at&hidden=is.false&task_id=in.(`, ids, `&order=created_at.asc,id.asc`) : []]);   // Block 387c: the task notes feed the job's daily log
   j._orders = cabs.map((c) => String(c.order_number));
-  return { j, phases, tasks: live, tasksAll: tasks, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs };
+  return { j, phases, tasks: live, tasksAll: tasks, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs, jnotes, missing, changes, tnotes };
 }
 function bdJobPage387(me, D, on) {
   const { j, phases, plib, tlib, cabs, empBy, steps, hrs } = D;
@@ -694,12 +719,17 @@ function bdJobPage387(me, D, on) {
   const hBy = {}; for (const h of hrs) hBy[h.task_id] = (hBy[h.task_id] || 0) + h.ms;
   const stBy = {}; for (const s of steps) { const x = stBy[s.task_id] = stBy[s.task_id] || { n: 0, c: 0 }; x.n++; if (s.checked_at) x.c++; }
   const pn = bdPhaseNow387(phases, j.current_phase_id);
+  // ---- Block 387c: on the floor ----
+  const tAll = Object.fromEntries(D.tasksAll.map((t) => [t.id, t]));
+  const openMiss = (D.missing || []).filter((m) => !m.got_at), missBy = {}; for (const m of openMiss) if (m.task_id) missBy[m.task_id] = (missBy[m.task_id] || 0) + 1;
+  const whenTxt = (iso) => { const ms = new Date(iso).getTime(); if (!Number.isFinite(ms)) return ""; return `${new Date(ms - 7 * 3600000).toISOString().slice(5, 10).replace("-", "/").replace(/^0/, "")} ${phx12_290(iso)}`; };
   const allDone = tasks.filter((t) => t.state === "done").length;
   const sumEst = (ts) => Math.round(ts.reduce((a, t) => a + (Number(t.est_hours) || 0), 0) * 10) / 10;
   const sumH = (ts) => klH385(ts.reduce((a, t) => a + (hBy[t.id] || 0), 0));
   const task = (t) => { const s = stBy[t.id];
     const who = t.state === "open" ? klWho385(t, empBy) : "";
-    return `<div class="bd-tk${t.state === "done" ? " dn" : ""}" data-t="${bdEsc387(t.title)}"><span class="tt">${t.state === "done" ? "&#10003; " : ""}${bdEsc387(t.title)}${t.state === "planned" ? ' <span class="bd-chip">Planned</span>' : t.state === "open" ? ` <span class="bd-chip or" title="On the Kill List">&#9889; ${bdEsc387(who || "Kill List")}</span>` : ""}${s ? ` <span class="bd-sm">· ${s.c} of ${s.n} steps</span>` : ""}${t.state === "done" && t.done_by ? ` <span class="bd-sm">· ${bdEsc387(klName385(empBy[t.done_by]))}</span>` : ""}</span>
+    return `<div class="bd-tk${t.state === "done" ? " dn" : ""}" data-t="${bdEsc387(t.title)}"><span class="tt">${t.state === "done" ? "&#10003; " : ""}${bdEsc387(t.title)}${t.state === "planned" ? ' <span class="bd-chip">Planned</span>' : t.state === "open" ? ` <span class="bd-chip or" title="On the Kill List">&#9889; ${bdEsc387(who || "Kill List")}</span>` : ""}${s ? ` <span class="bd-sm">· ${s.c} of ${s.n} steps</span>` : ""}${t.state === "done" && t.done_by ? ` <span class="bd-sm">· ${bdEsc387(klName385(empBy[t.done_by]))}</span>` : ""}${missBy[t.id] ? ' <span class="bd-chip or">&#9888; missing part</span>' : ""}</span>
+      ${t.state === "open" ? `<button class="b noprint" onclick="bdMiss387('${t.id}',this)">Missing part</button>` : ""}
       ${money ? `<span class="bd-sm">est</span> <input class="bd-in bd-est noprint" type="number" min="0" max="999" step="0.25" value="${t.est_hours == null ? "" : Number(t.est_hours)}" onchange="bdPost('/api/bjob/task',{id:'${t.id}',est_hours:this.value},this,function(){})" aria-label="Estimated hours"> <span class="bd-sm">h · ${sumH([t])} h worked</span>` : ""}
       ${ed ? `<span class="noprint" style="display:flex;gap:4px"><button class="b" title="Rename" aria-label="Rename task" onclick="bdRen387('${t.id}',this)">&#9998;</button><button class="b" onclick="bdMv387('${t.id}','${t.phase_id || ""}',this)">Move</button>${t.state === "planned" || t.state === "open" ? `<button class="b" onclick="bdAsg387(['${t.id}'],this,${t.state === "planned"})">${t.state === "planned" ? "Assign" : "Who"}</button>` : ""}${t.state === "open" || t.state === "planned" ? `<button class="b" title="Remove from the job" aria-label="Remove task" onclick="bdRm387('${t.id}',this)">&#10005;</button>` : ""}</span>` : ""}</div>`; };   /* Fable audit: the phase picker is built on tap (was a 28-option select on every one of ~370 rows); rename + remove from here */
   const libFor = (p) => {
@@ -727,13 +757,13 @@ function bdJobPage387(me, D, on) {
     <div>${j.contract_path ? `<a class="bd-att" style="text-decoration:none;border-color:#1f6f3a;background:#0f2d1a;display:inline-block" href="/build/contract/${j.id}" target="_blank">&#128206; Contract attached · view</a> <button class="b noprint" onclick="document.getElementById('bc-file').click()">Replace</button>`
       : `<button class="bd-att noprint" onclick="document.getElementById('bc-file').click()">&#128206; Attach signed contract</button>`}
       <input type="file" id="bc-file" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none" onchange="bdUp387(this,'${j.id}')"><span id="bc-msg" class="bd-sm"></span></div></div></div>`;
-  const head = `<div class="bd-c"><div class="bd-h"><div><div class="bd-sm"><a href="/build" style="color:#8e8e93">&#8592; Build jobs</a></div>
+  const head = `<div class="bd-c"><div class="bd-h"><div>${ed ? "" : '<div class="bd-sm"><a href="/build" style="color:#8e8e93">&#8592; Build jobs</a></div>'}
       <h2 style="margin:4px 0">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</h2>
       <div><span class="bd-chip">${bdEsc387(BD_KINDS387[j.kind] || j.kind)}</span><span class="bd-chip${j.status === "hold" ? " or" : j.status === "done" ? " ok" : ""}">${BD_STATUS387[j.status] || j.status}</span>${j.delivery_method ? `<span class="bd-chip">Leaves by: ${bdEsc387(j.delivery_method)}</span>` : ""}
-        ${pn.n ? `<span class="bd-chip">${pn.cur ? `Now in: ${bdEsc387(pn.cur.name)} (${pn.i + 1} of ${pn.n})` : "Not started"}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span>${tasks.some((t) => t.state === "planned") ? `<span class="bd-chip">${tasks.filter((t) => t.state === "planned").length} planned · not on the Kill List yet</span>` : ""}</div>
+        ${pn.n ? `<span class="bd-chip">${pn.cur ? `Now in: ${bdEsc387(pn.cur.name)} (${pn.i + 1} of ${pn.n})` : "Not started"}</span>` : ""}${j.reopened_at ? `<span class="bd-chip or">Reopened ${phxDate(new Date(j.reopened_at).getTime()).slice(5).replace("-", "/")}${j.reopen_reason ? `: ${bdEsc387(j.reopen_reason)}` : ""}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span>${tasks.some((t) => t.state === "planned") ? `<span class="bd-chip">${tasks.filter((t) => t.state === "planned").length} planned · not on the Kill List yet</span>` : ""}</div>
       <div class="bd-sm" style="margin-top:4px">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}${cabs.length ? ` · our cab: ${cabs.map((c) => `<a href="/order/${encodeURIComponent(c.order_number)}" style="color:#5eaeff">${bdEsc387(c.order_number)}${c.cab_number ? ` (#${bdEsc387(c.cab_number)})` : ""}</a>`).join(", ")}` : ""}
         ${money && (j.coyote_order || j.coyote_customer) ? ` · Coyote ${j.coyote_order ? `order ${bdEsc387(j.coyote_order)}` : ""}${j.coyote_customer ? ` · customer ${bdEsc387(j.coyote_customer)}` : ""}` : ""}${money && tasks.length ? ` · est ${sumEst(tasks)} h · ${sumH(tasks)} h worked` : ""}</div></div>
-    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a>${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Reopen</button>`}
+    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap"><a class="bd-a" href="${bdUrl387(j)}/time">Job time</a><a class="bd-a" href="${bdUrl387(j)}/bill">Billing</a>${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="var r=prompt('Reopen this job — why is it coming back? (optional)','');if(r!==null)bdPost('/api/bjob/job',{id:'${j.id}',action:'open',reason:r},this)">Reopen</button>`}
       ${j.status !== "cancelled" && !tasks.some((t) => hBy[t.id]) ? `<button class="b" onclick="if(confirm('Cancel this job? Its open tasks come off the Kill List.'))bdPost('/api/bjob/job',{id:'${j.id}',action:'cancel'},this)">Cancel job</button>` : ""}</div>` : ""}</div>
     ${money && j.notes ? `<div style="margin-top:8px;white-space:pre-wrap">${bdEsc387(j.notes)}</div>` : ""}
     ${ed ? `<details class="bd-d noprint" style="margin-top:8px"><summary>Edit job details</summary><div style="margin-top:10px">${bdJobForm387(j, D.delivery, 0)}</div></details>` : ""}</div>`;
@@ -743,12 +773,65 @@ function bdJobPage387(me, D, on) {
     <div class="bd-lib">${plib.map((l) => `<label><input type="checkbox" class="bp-ck" value="${l.id}"${onJob.has(l.id) ? " disabled" : ""}> ${bdEsc387(l.name)} <span class="bd-sm">${tlib.filter((t) => t.phase_id === l.id).length} tasks${onJob.has(l.id) ? " · already on this job" : ""}</span></label>`).join("")}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b go" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',lib_ids:[].map.call(document.querySelectorAll('.bp-ck:checked'),function(c){return Number(c.value);})},this)">Add the ticked phases</button>
       <input class="bd-in" id="bp-name" placeholder="Or a one-off phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',name:bdV('bp-name')},this)">+ Add</button></div></details>`;
+  // missing parts — actionable now: at the TOP, open, only while there are any (standing rule, Daniel 12/2 11:16)
+  const missCard = !openMiss.length ? "" : `<div class="bd-c" id="bd-miss" style="border-color:#7a5900;background:#211b08"><h3 style="margin:0 0 8px;color:#ffd60a">&#9888; Missing ${openMiss.length === 1 ? "a part" : `parts · ${openMiss.length}`}</h3>
+    ${openMiss.map((m) => `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid #3a2f0a"><div style="flex:1 1 260px"><b>${bdEsc387(m.what)}</b>${m.task_id && tAll[m.task_id] ? ` <span class="bd-sm">for “${bdEsc387(tAll[m.task_id].title)}”</span>` : ""}
+      <div class="bd-sm">${bdEsc387(klName385(empBy[m.reported_by]) || "?")} · ${whenTxt(m.reported_at)}${m.note ? ` — ${bdEsc387(m.note)}` : ""}</div></div>
+      ${bdCanGot387(me, m) ? `<button class="b go noprint" onclick="bdPost('/api/bjob/missing',{action:'got',id:'${m.id}'},this)">Got it</button>` : ""}</div>`).join("")}</div>`;
+  // changes along the way + how the customer approved (admins + accounting)
+  const chg = D.changes || [];
+  const chgCard = !money ? "" : `<div class="bd-c"><div class="bd-h"><h3 style="margin:0">Changes along the way</h3><span class="bd-sm">What changed and how the customer approved it — not required, but worth the 20 seconds.</span></div>
+    ${chg.length ? `<table class="bd-t" style="margin-top:8px"><tr><th>Added</th><th>What changed</th><th>Customer approved</th><th class="noprint"></th></tr>${chg.map((c, i) => `<tr><td class="bd-sm" style="white-space:nowrap">${Number.isFinite(new Date(c.added_at).getTime()) ? phxDate(new Date(c.added_at).getTime()).slice(5).replace("-", "/") : ""}<br>${bdEsc387(klName385(empBy[c.added_by]))}</td>
+      <td style="white-space:pre-wrap">${bdEsc387(c.what)}${c.task_id && tAll[c.task_id] ? `<div class="bd-sm">Task: ${bdEsc387(tAll[c.task_id].title)}</div>` : ""}</td>
+      <td>${c.approved_how ? `${BD_HOW387[c.approved_how] || bdEsc387(c.approved_how)}${c.approved_who ? ` · ${bdEsc387(c.approved_who)}` : ""}${c.approved_on ? ` · ${String(c.approved_on).slice(5, 10).replace("-", "/")}` : ""}` : '<span class="bd-sm">approval not recorded</span>'}</td>
+      <td class="noprint"><button class="b" onclick="bdChg387(${i})">Edit</button></td></tr>`).join("")}</table>` : '<div class="bd-sm" style="margin-top:6px">No changes recorded yet.</div>'}
+    <details class="bd-d noprint" id="bchg" style="margin-top:8px"><summary id="bchg-s">+ Add a change</summary><input type="hidden" id="bchg-id">
+      <div class="bd-g" style="margin-top:10px"><div style="grid-column:1/-1"><label>What changed</label><textarea class="bd-in" id="bchg-what" rows="2" maxlength="2000" placeholder="e.g. Customer wants the dash painted body color instead of black"></textarea></div>
+        <div><label>Customer approved by</label><select class="bd-in" id="bchg-how"><option value="">— not recorded —</option>${Object.entries(BD_HOW387).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+        <div><label>Who approved (name)</label><input class="bd-in" id="bchg-who" maxlength="120" placeholder="e.g. Dan Kruse"></div>
+        <div><label>Date approved</label><input class="bd-in" type="date" id="bchg-on" value="${phxDate(Date.now())}"></div>
+        <div id="bchg-tw"><label>Add a task for it (optional, planned)</label><input class="bd-in" id="bchg-task" maxlength="140" placeholder="Task name"></div>
+        ${phases.length ? `<div id="bchg-pw"><label>…in phase</label><select class="bd-in" id="bchg-ph"><option value="">— no phase —</option>${phases.map((p) => `<option value="${p.id}"${pn.cur && pn.cur.id === p.id ? " selected" : ""}>${bdEsc387(p.name)}</option>`).join("")}</select></div>` : ""}</div>
+      <div style="display:flex;gap:6px;margin-top:10px"><button class="b go" onclick="bdPost('/api/bjob/change',{job_id:'${j.id}',id:bdV('bchg-id')||null,what:bdV('bchg-what'),approved_how:bdV('bchg-how'),approved_who:bdV('bchg-who'),approved_on:bdV('bchg-on'),task_title:bdV('bchg-task'),phase_id:bdV('bchg-ph')||null},this)">Save the change</button>
+        <button class="b" id="bchg-rm" style="display:none" onclick="if(confirm('Remove this change from the job?'))bdPost('/api/bjob/change',{id:bdV('bchg-id'),action:'remove'},this)">Remove</button></div></details></div>`;
+  // notes + the daily log: every note (job + task) by day; admins + accounting also see who worked and a quiet "no notes" mark
+  const logAll = Boolean(D.logAll);
+  const feed = [...(D.jnotes || []).filter((n) => money || !n.internal).map((n) => ({ at: n.created_at, by: n.author_id, note: n.note, internal: n.internal, id: n.id })),
+    ...(D.tnotes || []).map((n) => ({ at: n.created_at, by: n.author_id, note: n.note, task: n.task_id }))];
+  const days = {}; const dayOf = (k) => (days[k] = days[k] || { notes: [], h: {} });
+  for (const n of feed) if (Number.isFinite(new Date(n.at).getTime())) dayOf(phxDate(new Date(n.at).getTime())).notes.push(n);
+  if (money) for (const h of hrs) if (h.ms > 0) { const d = dayOf(h.day); d.h[h.employee_id] = (d.h[h.employee_id] || 0) + h.ms; }
+  const dayKeys = Object.keys(days).sort().reverse(), shownDays = logAll ? dayKeys : dayKeys.slice(0, 21);
+  const dayName = (k) => new Date(k + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric", timeZone: "UTC" });
+  const logCard = `<div class="bd-c" id="bd-log"><div class="bd-h"><h3 style="margin:0">Notes &amp; daily log</h3><span class="bd-sm">${money ? "Every note on the job and its tasks, by day, with who worked." : "Every note on the job and its tasks, by day."}</span></div>
+    <div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end;margin:10px 0"><textarea class="bd-in" id="bn-txt" rows="2" maxlength="2000" placeholder="Add a note to the job — what got done, what's next, anything the next person should know" style="flex:1 1 320px"></textarea>
+      ${money ? '<label class="bd-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="bn-int"> Internal (admins + accounting only)</label>' : ""}
+      <button class="b go" onclick="bdPost('/api/bjob/note',{job_id:'${j.id}',note:bdV('bn-txt'),internal:${money ? "document.getElementById('bn-int').checked" : "false"}},this)">Save note</button></div>
+    ${shownDays.length ? shownDays.map((k) => { const d = days[k], ppl = Object.entries(d.h).sort((a, b) => b[1] - a[1]);
+      return `<div style="border-top:1px solid #2c2c2e;padding:8px 0"><div><b>${dayName(k)}</b>${money && ppl.length ? ` <span class="bd-sm">· ${ppl.map(([e, ms]) => `${bdEsc387(klName385(empBy[e]))} ${klH385(ms).toFixed(2)} h`).join(" · ")}</span>` : ""}${money && ppl.length && !d.notes.length ? ' <span class="bd-chip" style="color:#8e8e93">no notes</span>' : ""}</div>
+        ${d.notes.sort((a, b) => String(a.at).localeCompare(String(b.at))).map((n) => `<div style="margin:6px 0 0 10px"><span class="bd-sm">${phx12_290(n.at)}</span> <b>${bdEsc387(klName385(empBy[n.by]) || "?")}</b>${n.task && tAll[n.task] ? ` <span class="bd-sm">on “${bdEsc387(tAll[n.task].title)}”</span>` : ""}${n.internal ? ' <span class="bd-chip or">internal</span>' : ""}${money && n.id ? ` <button class="b noprint" style="min-height:0;padding:2px 8px;font-size:.8rem" title="Hide this note" onclick="if(confirm('Hide this note?'))bdPost('/api/bjob/note',{id:'${n.id}',action:'hide'},this)">&#10005;</button>` : ""}<div style="white-space:pre-wrap">${bdEsc387(n.note)}</div></div>`).join("")}</div>`; }).join("")
+      : '<div class="bd-sm">No notes yet.</div>'}
+    ${!logAll && dayKeys.length > shownDays.length ? `<div style="margin-top:8px"><a class="bd-a noprint" href="${bdUrl387(j)}?log=all#bd-log">Show all ${dayKeys.length} days</a></div>` : ""}</div>`;
   const libJson = ed ? JSON.stringify(tlib.map((t) => [t.id, t.phase_id, t.name, t.est_hours == null ? null : Number(t.est_hours)])).replace(/</g, "\\u003c") : "[]";
   const have = JSON.stringify(tasks.filter((t) => t.lib_id).map((t) => [t.phase_id, t.lib_id]));
-  return bdShell387(me, `${klNo385(j)} · ${j.title}`, `${head}${contract}${addPhases}
+  return bdShell387(me, `${klNo385(j)} · ${j.title}`, `${head}${missCard}${contract}${chgCard}${addPhases}
   <div class="bd-c"><div class="bd-h" style="margin-bottom:8px"><h3 style="margin:0">Phases &amp; tasks</h3><span class="bd-sm">Tasks added here are <b>planned</b> — nobody sees them until you assign them. Assigned tasks are on the Kill List (Start → steps, notes, photos → Done).</span></div>
     ${phases.length ? phases.map(phaseBox).join("") : `<div class="bd-sm">No phases yet${ed ? " — tick them under “+ Add phases”." : "."}</div>`}
     ${loose.length ? `<div class="bd-ph"><div class="bd-phh"><span class="bd-phn">Other tasks</span><span class="bd-sm">${loose.filter((t) => t.state === "done").length} of ${loose.length}${money ? ` · est ${sumEst(loose)} h · ${sumH(loose)} h worked` : ""}</span></div>${loose.map(task).join("")}</div>` : ""}</div>
+  ${logCard}
+  <script>
+  /* Block 387c: report a missing part (anyone on the build) */
+  function bdMiss387(tid, btn){ var row = btn.closest(".bd-tk"); if (!row || (row.nextElementSibling && row.nextElementSibling.className === "bd-mf")) return;
+    var f = document.createElement("div"); f.className = "bd-mf"; f.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;background:#211b08;border-top:1px solid #3a2f0a";
+    f.innerHTML = '<input class="bd-in" placeholder="What part is missing?" maxlength="200" style="flex:1 1 220px"><input class="bd-in" placeholder="Note (optional)" maxlength="500" style="flex:1 1 220px"><button class="b go">Send</button><button class="b">Cancel</button>';
+    var ins = f.querySelectorAll("input"), bs = f.querySelectorAll("button"); row.parentNode.insertBefore(f, row.nextSibling); ins[0].focus();
+    bs[1].onclick = function(){ f.remove(); };
+    bs[0].onclick = function(){ if (!ins[0].value.trim()) { ins[0].focus(); return; } bdPost("/api/bjob/missing", { action: "report", task_id: tid, what: ins[0].value, note: ins[1].value }, bs[0]); }; }
+  ${money ? `var BD_CHG = ${JSON.stringify(chg.map((c) => ({ id: c.id, what: c.what, how: c.approved_how || "", who: c.approved_who || "", on: c.approved_on ? String(c.approved_on).slice(0, 10) : "" }))).replace(/</g, "\\u003c")};
+  function bdChg387(i){ var c = BD_CHG[i]; if (!c) return; var d = document.getElementById("bchg"); d.open = true; document.getElementById("bchg-s").textContent = "Edit the change";
+    document.getElementById("bchg-id").value = c.id; document.getElementById("bchg-what").value = c.what; document.getElementById("bchg-how").value = c.how; document.getElementById("bchg-who").value = c.who; if (c.on) document.getElementById("bchg-on").value = c.on;
+    ["bchg-tw", "bchg-pw"].forEach(function(x){ var e = document.getElementById(x); if (e) e.style.display = "none"; }); document.getElementById("bchg-rm").style.display = ""; d.scrollIntoView({ block: "center" }); }` : ""}
+  </script>
   ${ed ? `<script>
   var BD_WHO = ${JSON.stringify([["dept:Build", "Build department"], ...Object.values(empBy).filter((e) => e.active !== false && e.department === "Build").map((e) => ["emp:" + e.id, klName385(e) + " (Build)"]), ...KL_DEPTS385.filter((d) => d !== "Build").map((d) => ["dept:" + d, d + " department"]), ...Object.values(empBy).filter((e) => e.active !== false && e.department !== "Build" && ["Production", "Body Shop", "Warehouse"].includes(e.department)).map((e) => ["emp:" + e.id, klName385(e) + " (" + e.department + ")"])]).replace(/</g, "\\u003c")};
   function bdAsg387(ids, btn, planned){ var s = document.createElement("select"); s.className = "bd-in"; s.style.cssText = "max-width:230px;padding:6px"; s.setAttribute("aria-label", "Assign to");
@@ -778,14 +861,14 @@ async function bdLibPage387(me, on) {
     <td><input class="bd-in bd-est" type="number" min="0" step="0.25" value="${t.est_hours == null ? "" : Number(t.est_hours)}" onchange="bdPost('/api/bjob/lib',{action:'task',id:${t.id},est_hours:this.value},this,function(){})"></td>
     <td><button class="b" onclick="bdPost('/api/bjob/lib',{action:'task',id:${t.id},retired:true},this)">Remove</button></td></tr>`;
   return bdShell387(me, "Build task library", `
-  <div class="bd-h"><h2 style="margin:6px 0">Build task library</h2><a class="bd-a" href="/build">&#8592; Build jobs</a></div>
+  <div class="bd-h"><h2 style="margin:6px 0">Build task library</h2></div>
   <div class="bd-sm" style="margin-bottom:10px">Ross's phases and tasks with estimated hours (from his spreadsheet). Changes here only affect tasks added from now on — jobs keep what they already have. Names and hours save as you leave the box.</div>
   ${live.map((p) => { const ts = tlib.filter((t) => t.phase_id === p.id && !t.retired); return `<details class="bd-c bd-d"><summary>${bdEsc387(p.name)} <span class="bd-sm">· ${ts.length} tasks · ${Math.round(ts.reduce((a, t) => a + (Number(t.est_hours) || 0), 0))} h</span></summary>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="b" onclick="var n=prompt('Phase name',${bdEsc387(JSON.stringify(p.name))});if(n)bdPost('/api/bjob/lib',{action:'phase',id:${p.id},name:n},this)">Rename phase</button><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',id:${p.id},dir:'up'},this)">&#8593;</button><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',id:${p.id},dir:'down'},this)">&#8595;</button>
       <button class="b" onclick="if(confirm('Remove this phase from the library? Jobs that have it keep it.'))bdPost('/api/bjob/lib',{action:'phase',id:${p.id},retired:true},this)">Remove phase</button></div>
     <table class="bd-t"><tr><th>Task</th><th>Est. hours</th><th></th></tr>${ts.map(row).join("")}</table>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><input class="bd-in" id="nt-${p.id}" placeholder="New task" maxlength="140" style="flex:1 1 220px"><input class="bd-in bd-est" id="nh-${p.id}" type="number" min="0" step="0.25" placeholder="h"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'task',phase_id:${p.id},name:bdV('nt-${p.id}'),est_hours:bdV('nh-${p.id}')},this)">+ Add task</button></div></details>`; }).join("")}
-  <div class="bd-c" style="display:flex;gap:6px;flex-wrap:wrap"><input class="bd-in" id="np" placeholder="New phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',name:bdV('np')},this)">+ Add phase</button></div>`, on);
+  <div class="bd-c" style="display:flex;gap:6px;flex-wrap:wrap"><input class="bd-in" id="np" placeholder="New phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',name:bdV('np')},this)">+ Add phase</button></div>`, on, "library");
 }
 // ============================================================================
 // Block 387b (Daniel 12/4 08:35–09:35, Plan 104 §10–12): BUILD JOB TIME + BILLING.
@@ -980,7 +1063,7 @@ function bdBillPage387(me, D, B, on, throughDay) {
     <button class="b go" onclick="bdPost('/api/bjob/bill',{job_id:'${j.id}',action:'record',through:'${throughDay}',invoice:bdV('bb-inv'),note:bdV('bb-note'),expect:${bdH2(exact)}},this)">Record bill</button></div></div>` : ""}
   <div class="bd-c"><h3 style="margin:0 0 8px">Billing history</h3>${B.bills.length ? `<table class="bd-t"><tr><th>Bill</th><th>Covers</th><th style="text-align:right">Exact</th><th style="text-align:right">Billed</th><th>Coyote invoice</th><th>By</th><th></th></tr>${hist}</table>
     <div class="bd-sm" style="margin-top:6px">Billed to date: <b>${B.live.reduce((a, b) => a + Number(b.hours_billed), 0).toFixed(2)} h</b> on ${B.live.length} bill${B.live.length === 1 ? "" : "s"}.</div>` : '<div class="bd-sm">No bills yet.</div>'}
-    <div class="noprint" style="margin-top:10px"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${j.billable === false ? "checked" : ""} onchange="bdPost('/api/bjob/job',{id:'${j.id}',action:'billable',billable:!this.checked},this)"> Not billed (warranty / comeback)</label></div></div>`, on);
+    <div class="noprint" style="margin-top:10px"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${j.billable === false ? "checked" : ""} onchange="bdPost('/api/bjob/job',{id:'${j.id}',action:'billable',billable:!this.checked},this)"> Not billed (warranty / comeback)</label></div></div>`, on, "billing");
 }
 async function bdBillListData387() {
   const jobs = (await dbAll252(`kill_job?select=*&kind=neq.shop&status=neq.cancelled&order=job_no.asc`)).filter((j) => j.billable !== false);
@@ -997,12 +1080,12 @@ async function bdBillListData387() {
 function bdBillListPage387(me, L, on) {
   const u = L.unit, tot = L.rows.reduce((a, r) => a + r.bill, 0);
   return bdShell387(me, "Build billing", `
-  <div class="bd-h"><h2 style="margin:6px 0">Build billing</h2><div class="noprint" style="display:flex;gap:6px"><a class="bd-a" href="/build/daily">Daily sheet</a><a class="bd-a" href="/build">Build jobs</a></div></div>
+  <div class="bd-h"><h2 style="margin:6px 0">Build billing</h2></div>
   <div class="bd-c"><div class="bd-sm" style="margin-bottom:8px">Every billable build job's time since its last bill — exact, and rounded once per job to ${u === 60 ? "the hour" : u + " min"}. Tap a job to review and record the bill.</div>
   ${L.rows.length ? `<table class="bd-t"><tr><th>Job</th><th>Coyote order</th><th>Last bill</th><th style="text-align:right">Unbilled so far (exact)</th><th style="text-align:right">Rounded</th><th>Oldest unbilled</th></tr>${L.rows.map((r) => `<tr><td><a href="${bdUrl387(r.j)}/bill" style="color:#fff;font-weight:700;text-decoration:none">${bdEsc387(klNo385(r.j))} · ${bdEsc387(r.j.title)}</a></td>
     <td>${r.j.coyote_order ? bdEsc387(r.j.coyote_order) : '<span class="bd-chip or">no Coyote order</span>'}</td><td class="bd-sm">${r.last ? `#${r.last.bill_no} · ${phxDate(new Date(r.last.billed_at).getTime())}` : "none yet"}</td>
     <td style="text-align:right">${r.exact.toFixed(2)}</td><td style="text-align:right"><b>${r.bill.toFixed(2)}</b></td><td class="bd-sm">${r.oldest || "—"}</td></tr>`).join("")}</table>
-    <div style="margin-top:8px">Unbilled, all jobs: <b>${tot.toFixed(2)} h</b></div>` : '<div class="bd-sm">No billable build jobs.</div>'}</div>`, on);
+    <div style="margin-top:8px">Unbilled, all jobs: <b>${tot.toFixed(2)} h</b></div>` : '<div class="bd-sm">No billable build jobs.</div>'}</div>`, on, "billing");
 }
 async function bdDailyData387(day) {
   const a = phxDayStart(day), b = a + 86400000;
@@ -1039,9 +1122,9 @@ function bdDailyPage387(me, Dd, on) {
   return bdShell387(me, `Build daily sheet ${Dd.day}`, `
   <div class="bd-h"><h2 style="margin:6px 0">Build daily sheet <span class="bd-sm">${Dd.day}</span></h2>
     <div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><a class="bd-a" href="/build/daily?date=${prev}">&#8592;</a><form method="get" style="display:inline"><input class="bd-in" type="date" name="date" value="${Dd.day}" onchange="this.form.submit()"></form><a class="bd-a" href="/build/daily?date=${next}">&#8594;</a>
-      <button class="b" onclick="window.print()">Print</button><a class="bd-a" href="/build/daily.csv?date=${Dd.day}">Excel (CSV)</a><a class="bd-a" href="/build/billing">Billing</a></div></div>
+      <button class="b" onclick="window.print()">Print</button><a class="bd-a" href="/build/daily.csv?date=${Dd.day}">Excel (CSV)</a></div></div>
   <div class="bd-sm" style="margin-bottom:10px">Every build job's hours that day by person and task (exact), what got finished, and the crew's notes — for entering into Coyote.</div>
-  ${body || '<div class="bd-c bd-sm">No build-job time that day.</div>'}`, on);
+  ${body || '<div class="bd-c bd-sm">No build-job time that day.</div>'}`, on, "daily");
 }
 const bdCsv387 = (x) => { let s2 = String(x == null ? "" : x); if (/^[=+\-@]/.test(s2) && isNaN(Number(s2))) s2 = "'" + s2; return /[",\n]/.test(s2) ? '"' + s2.replace(/"/g, '""') + '"' : s2; };
 // Kailey's Labor by job — Build's billable jobs for a pay period: hours by day and person (exact), the job total rounded ONCE to the
@@ -1127,7 +1210,22 @@ KL.act = function(action, id, extra, after){
     if (action === "start" && r.paused && r.paused.length) later("⏸ Paused: " + r.paused.join(", "));
     if (action === "done") later("✓ Done" + (r.hours != null ? " · " + r.hours + " h" : ""));
     if (action === "undo" && r.back && r.back.ok) later("Undone — back to " + r.back.label);
+    if ((action === "done" || action === "pause") && r.ask_note) { KL.askNote(id, r.ask_note, function(){ if (after) after(r); }); return r; }   // Block 387c: a build task asks "What did you do?" first (Skip carries on)
     if (after) after(r); return r; });
+};
+// Block 387c (Plan 104 §11 note 3): "encourage notes, don't force" — a big box, Save or Skip, then whatever came next (reload, back to sign-in)
+KL.askNote = function(id, a, cb){ var old = document.getElementById("kl387n"); if (old) old.remove();
+  var o = document.createElement("div"); o.id = "kl387n"; o.style.cssText = "position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.75);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto";
+  o.innerHTML = '<div style="background:#1c1c1e;border:1px solid #3a3a3c;border-radius:16px;max-width:520px;width:100%;padding:18px;color:#fff;font-family:inherit">'
+    + '<div style="font-weight:900;font-size:1.3rem;margin-bottom:4px">What did you do?</div><div style="color:#a1a1a6;font-size:.95rem;margin-bottom:10px">' + esc(a.title) + (a.job ? ' · ' + esc(a.job) : '') + ' — optional, but it helps the office and the customer.</div>'
+    + '<textarea id="kl387t" rows="4" maxlength="1000" style="width:100%;box-sizing:border-box;font-size:17px;padding:10px;border-radius:10px;background:#111;color:#fff;border:1px solid #3a3a3c;font-family:inherit" placeholder="e.g. Hung both doors and set the gaps — strikers still to do"></textarea>'
+    + '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="kl-b kl-go" data-n="save" style="flex:2;font-size:1.05rem">Save note</button><button type="button" class="kl-b" data-n="skip" style="flex:1">Skip</button></div><div id="kl387m" style="color:#ff6b6b;margin-top:6px;font-size:.9rem"></div></div>';
+  document.body.appendChild(o); var ta = o.querySelector("textarea"); try { ta.focus(); } catch (e) {}
+  var fin = function(){ o.remove(); if (cb) cb(); };
+  o.addEventListener("click", function(e){ var x = e.target.closest("[data-n]"); if (!x) return;
+    if (x.getAttribute("data-n") === "skip" || !ta.value.trim()) return fin();
+    x.disabled = true; api("/api/kill/act", { action: "note", task_id: id, note: ta.value }).then(function(r){ if (r && r.ok) { later("✓ Note saved"); return fin(); } x.disabled = false; el2("kl387m").textContent = (r && r.error) || "Didn't save — try again, or Skip"; }); });
+  function el2(i){ return document.getElementById(i); }
 };
 KL.back = function(btn){ if (btn) btn.disabled = true; return api("/api/kill/back", {}).then(function(r){ if (!r.ok) { if (btn) btn.disabled = false; toast(r.error || "That didn't work — try again", true); return; } later("↩ Back to " + r.label); if (KL.mode === "home") doneHome(); else location.href = "/home"; }); };
 KL.start = function(id, btn, keepAsk){   // Daniel 11/18 09:00: starting a new task pauses the one you're on — "Keep both running" only for shop tasks
@@ -1270,6 +1368,7 @@ KL.detail = function(id, quiet){
     if (t.details) h += '<div class="kl-txt">' + esc(t.details) + '</div>';
     if (t.request_note) h += '<div class="kl-m">Asked for by ' + esc(t.requested_by) + ': ' + esc(t.request_note) + '</div>';
     if (t.reopen_reason) h += '<div class="kl-m" style="color:#ffd60a">Re-opened: ' + esc(t.reopen_reason) + '</div>';
+    (d.missing || []).forEach(function(m){ h += '<div class="kl-m" style="color:#ffd60a;margin-top:4px">&#9888; Missing: <b>' + esc(m.what) + '</b>' + (m.here ? "" : " (on this job)") + (m.note ? " — " + esc(m.note) : "") + ' · ' + esc(m.by) + '</div>'; });   // Block 387c
     if (d.steps.length) { h += '<div class="kl-sh">Steps · ' + d.steps.filter(function(s){ return s.checked; }).length + ' of ' + d.steps.length + '</div><ul class="kl-steps">';
       d.steps.forEach(function(s, si){ h += '<li' + (d.can.edit && t.state === "open" ? ' class="kl-adm"' : "") + '><button class="kl-bx' + (s.checked ? " on" : "") + '" data-step="' + s.id + '" data-on="' + (s.checked ? 1 : 0) + '"' + (t.state !== "open" ? " disabled" : "") + '>' + (s.checked ? "&#10003;" : "") + '</button><span class="' + (s.checked ? "kl-dn2" : "") + '">' + esc(s.text) + '</span><span class="kl-by">' + (s.checked ? esc(s.by) + " " + new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : (s.added ? "" : "")) + '</span>'
         + (d.can.edit && t.state === "open" ? '<span class="kl-sadm"><button class="kl-sarr" data-smv="' + s.id + '" data-d="-1"' + (si === 0 ? " disabled" : "") + ' aria-label="Move up">&#9650;</button><button class="kl-sarr" data-smv="' + s.id + '" data-d="1"' + (si === d.steps.length - 1 ? " disabled" : "") + ' aria-label="Move down">&#9660;</button><button class="kl-lnkb" data-sedit="' + s.id + '">&#9998;</button><button class="kl-lnkb" data-scan="' + s.id + '">&times;</button></span>' : "") + '</li>'; });
@@ -1282,7 +1381,8 @@ KL.detail = function(id, quiet){
     if (t.state === "open") h += '<div class="kl-row0"><label class="kl-b kl-cam">&#128247; Take photo<input type="file" accept="image/*" capture="environment" data-photo="' + id + '" hidden></label><label class="kl-b">Choose photo<input type="file" accept="image/jpeg,image/png,image/webp" data-photo="' + id + '" hidden></label><span class="kl-m" id="kl-pm-' + id + '"></span></div>';
     var acts = "";
     if (t.state === "open" && d.can.work) { acts += d.meOn ? '<button class="kl-b kl-pz" data-a="pause" data-id="' + id + '">&#9208; Pause</button><button class="kl-b" data-a="undo" data-id="' + id + '">Undo start</button>' : '<button class="kl-b kl-go" data-a="start" data-id="' + id + '">' + (d.myOpen ? "&#9654; Resume" : d.on.length ? "Join" : "&#9654; Start") + '</button>';
-      acts += '<button class="kl-b kl-dn" data-a="done" data-id="' + id + '">&#10003; Done</button>'; }
+      acts += '<button class="kl-b kl-dn" data-a="done" data-id="' + id + '">&#10003; Done</button>';
+      if (d.job && d.job.build) acts += '<button class="kl-b" data-miss="' + id + '" style="background:#3a2f0a;color:#ffd60a">&#9888; Missing a part</button>'; }
     if (d.can.edit && (t.state === "done" || t.state === "cancelled")) acts += '<button class="kl-b" data-a="reopen" data-id="' + id + '">Re-open</button>';
     if (d.can.edit && t.state === "open") acts += '<button class="kl-b" data-a="cancel" data-id="' + id + '">Cancel task</button>';
     if (d.can.approve) acts += '<button class="kl-b kl-go" data-approve="' + id + '">Approve + assign</button><button class="kl-b" data-a="decline" data-id="' + id + '">Decline</button>';
@@ -1406,7 +1506,7 @@ KL.request = function(){
   m.querySelector("#klr-go").onclick = function(){ var b = this; b.disabled = true; api("/api/kill/request", { title: m.querySelector("#klr-t").value, note: m.querySelector("#klr-n").value }).then(function(r){ if (!r.ok) { b.disabled = false; m.querySelector("#klr-err").textContent = r.error; return; } m.done(); toast("✓ Sent to Ross"); if (S.view === "requests") KL.reload(); }); };
 };
 function pageClick(e){
-  var x = e.target.closest("[data-pg],[data-open],[data-a],[data-step],[data-addstep],[data-addnote],[data-edit],[data-mv],[data-approve],[data-sedit],[data-scan],[data-smv],[data-hn],[data-jtasks],[data-jadd],[data-jedit],[data-jst],[data-jmv],[data-tab],[data-clearjob],[data-new]");
+  var x = e.target.closest("[data-pg],[data-open],[data-a],[data-step],[data-addstep],[data-addnote],[data-miss],[data-edit],[data-mv],[data-approve],[data-sedit],[data-scan],[data-smv],[data-hn],[data-jtasks],[data-jadd],[data-jedit],[data-jst],[data-jmv],[data-tab],[data-clearjob],[data-new]");
   if (!x) return; var id = x.getAttribute("data-id");
   if (x.hasAttribute("data-tab")) { S.view = x.getAttribute("data-tab"); S.page = 1; S.open = {}; if (S.view !== "open") S.job = S.job && S.view === "done" ? S.job : ""; tabs(); return KL.reload(); }
   if (x.hasAttribute("data-new")) { var n = x.getAttribute("data-new"); if (n === "task") return KL.editor(null, null); if (n === "job") return KL.jobEditor(null); if (n === "req") return KL.request(); }
@@ -1424,6 +1524,8 @@ function pageClick(e){
     var nt = window.prompt("Step:", x.closest("li").querySelector("span").textContent); if (nt == null) return; return KL.act("editstep", tid2, { step_id: x.getAttribute("data-sedit"), text: nt }, function(){ KL.detail(tid2, true); }); }
   if (x.hasAttribute("data-hn")) { var tid3 = x.closest(".kl-det").id.slice(7); return KL.act("hidenote", tid3, { item_id: x.getAttribute("data-hn"), hidden: x.getAttribute("data-h") === "1" }, function(){ KL.detail(tid3, true); }); }
   if (x.hasAttribute("data-addstep")) { var i1 = el("kl-ns-" + x.getAttribute("data-addstep")); return KL.act("addstep", x.getAttribute("data-addstep"), { text: i1.value }, function(){ KL.detail(x.getAttribute("data-addstep"), true); }); }
+  if (x.hasAttribute("data-miss")) { var tm = x.getAttribute("data-miss"), wm = window.prompt("What part is missing?", ""); if (wm == null || !wm.trim()) return;   // Block 387c: bells the admins (not Kerry / Rob); shows on the job until "Got it"
+    x.disabled = true; return api("/api/bjob/missing", { action: "report", task_id: tm, what: wm }).then(function(r){ x.disabled = false; if (!r.ok) return toast(r.error || "Didn't send — try again", true); toast("⚠ Sent — the office knows it's missing"); KL.detail(tm, true); }); }
   if (x.hasAttribute("data-addnote")) { var i2 = el("kl-nn-" + x.getAttribute("data-addnote")); return KL.act("note", x.getAttribute("data-addnote"), { note: i2.value }, function(){ KL.detail(x.getAttribute("data-addnote"), true); }); }
   if (x.hasAttribute("data-jtasks")) { S.job = x.getAttribute("data-jtasks"); S.view = "open"; S.page = 1; tabs(); return KL.reload(); }
   if (x.hasAttribute("data-jadd")) return KL.editor(null, x.getAttribute("data-jadd"));
@@ -3326,7 +3428,7 @@ const SUP_VER382 = crypto.createHash("md5").update(SUP_JS382).digest("hex").slic
 const netJs = `
   // Block 388: End of day is saved on the FIRST tap; an answer carrying sup388 leaves a note for the next screen
   // (this page, after its redraw, or the page it moves to) to show the supplies follow-up — the head script's sup388kick.
-  function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); } catch (e) {} }
+  function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); if (o && o.ok && o.bdn387 && o.bdn387.tasks) sessionStorage.setItem("bdn387", JSON.stringify({ tasks: o.bdn387.tasks, t: Date.now() })); } catch (e) {} }
   function mark372(){ try { sessionStorage.setItem("in372", String(Date.now())); } catch (e) {} }
   function lock372(root){ try {
     var t = Number(sessionStorage.getItem("in372") || 0); if (!t || Date.now() - t > 20000) return;
@@ -3606,7 +3708,24 @@ const style = `<style>
   // it is used once, within 3 minutes, and a sign-in / sign-out screen throws it away so the next person on a shared
   // tablet never inherits it. sup388step = the small "used any supplies on this step?" card after a step is tapped done.
   var sup388js = function(go){ if (window.SUP382 && window.SUP382.after) return go(); var s = document.createElement("script"); s.src = "/sup382.js"; s.onload = function(){ if (window.SUP382 && window.SUP382.after) go(); }; document.head.appendChild(s); };
+  // Block 387c: End of day on a build task → "What did you do today?" (optional; Skip) before the supplies follow-up
+  window.bdn387show = function(o, done){ try {
+    var esc = function(x){ return String(x == null ? "" : x).replace(/[&<>"]/g, function(c){ return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); };
+    var w = document.createElement("div"); w.id = "bdn387"; w.style.cssText = "position:fixed;inset:0;z-index:130;background:rgba(0,0,0,.78);display:flex;align-items:flex-start;justify-content:center;padding:36px 12px;overflow:auto";
+    var h = '<div style="background:#1c1c1e;border:1px solid #3a3a3c;border-radius:16px;max-width:540px;width:100%;padding:18px;color:#fff"><div style="font-weight:900;font-size:1.3rem;margin-bottom:4px">What did you do today?</div><div style="color:#a1a1a6;font-size:.95rem;margin-bottom:8px">Optional — a line or two helps the office and the customer.</div>';
+    o.tasks.forEach(function(t, i){ h += '<div style="margin-top:10px;font-weight:700">' + esc(t.title) + (t.job ? ' <span style="color:#8e8e93;font-weight:400">· ' + esc(t.job) + '</span>' : '') + '</div><textarea data-t="' + esc(t.id) + '" rows="3" maxlength="1000" style="width:100%;box-sizing:border-box;font-size:17px;padding:10px;border-radius:10px;background:#111;color:#fff;border:1px solid #3a3a3c;margin-top:4px;font-family:inherit"></textarea>'; });
+    h += '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" data-b="save" style="flex:2;border:0;border-radius:10px;padding:13px;font-weight:800;font-size:1.05rem;background:#1f6f3a;color:#fff">Save</button><button type="button" data-b="skip" style="flex:1;border:0;border-radius:10px;padding:13px;font-weight:800;background:#3a3a3c;color:#fff">Skip</button></div><div data-m="1" style="color:#ff6b6b;margin-top:6px"></div></div>';
+    w.innerHTML = h; document.body.appendChild(w);
+    var fin = function(){ w.remove(); try { var s0 = sessionStorage.getItem("sup388"); if (s0) { var o0 = JSON.parse(s0); o0.t = Date.now(); sessionStorage.setItem("sup388", JSON.stringify(o0)); } } catch (e) {} if (done) done(); };
+    w.addEventListener("click", function(e){ var b = e.target.closest("[data-b]"); if (!b) return; if (b.getAttribute("data-b") === "skip") return fin();
+      var ps = [].map.call(w.querySelectorAll("textarea"), function(ta){ var n = ta.value.trim(); return n ? fetch("/api/kill/act", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "note", task_id: ta.getAttribute("data-t"), note: n }) }).then(function(r){ return r.json(); }).catch(function(){ return { ok: false }; }) : null; }).filter(Boolean);
+      if (!ps.length) return fin(); b.disabled = true;
+      Promise.all(ps).then(function(rs){ if (rs.every(function(r){ return r && r.ok; })) return fin(); b.disabled = false; w.querySelector("[data-m]").textContent = "A note didn't save — try again, or Skip"; }); });
+  } catch (e) { if (done) done(); } };
   window.sup388kick = function(){ try {
+    var vb = sessionStorage.getItem("bdn387");
+    if (vb) { sessionStorage.removeItem("bdn387"); var ob = JSON.parse(vb);
+      if (ob && ob.tasks && ob.tasks.length && Date.now() - (ob.t || 0) < 180000) { var st0 = document.getElementById("stay292"); if (st0) st0.click(); return window.bdn387show(ob, function(){ var has = false; try { has = !!sessionStorage.getItem("sup388"); } catch (e) {} if (has) window.sup388kick(); else if (/(^|; )sb_shared_ui=1/.test(document.cookie || "")) location.replace("/logout"); }); } }   // a shared tablet still goes back to sign-in after
     var v = sessionStorage.getItem("sup388"); if (!v) return; sessionStorage.removeItem("sup388");
     var o = JSON.parse(v); if (!o || !(Date.now() - (o.t || 0) < 180000)) return;
     var st = document.getElementById("stay292"); if (st) st.click();   // Fable audit: stop the shared tablet's 4-second back-to-sign-in countdown NOW (the script may take longer than that to arrive on slow Wi-Fi)
@@ -3617,7 +3736,7 @@ const style = `<style>
     var o = JSON.parse(v); if (o && o.build_id && Date.now() - (o.t || 0) < 20000) window.sup388step(o);
   } catch (e) {} };
   window.sup388step = function(o){ try { sup388js(function(){ window.SUP382.step(o); }); } catch (e) {} };
-  if (["/login", "/", "/change-pin", "/logout", "/tv"].indexOf(location.pathname) !== -1) { try { sessionStorage.removeItem("sup388"); sessionStorage.removeItem("sup388s"); } catch (e) {} }
+  if (["/login", "/", "/change-pin", "/logout", "/tv"].indexOf(location.pathname) !== -1) { try { sessionStorage.removeItem("sup388"); sessionStorage.removeItem("sup388s"); sessionStorage.removeItem("bdn387"); } catch (e) {} }
   else { var k388 = function(){ setTimeout(function(){ window.sup388kick(); step388(); }, 60); }; if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", k388); else k388(); }
   var skip = ["/tv","/login","/","/change-pin","/inbox","/h"];
   if (skip.indexOf(location.pathname) !== -1) return;
@@ -4845,7 +4964,7 @@ const prepBox366 = (b, canPrep, clockedIn, open) => {
 // background and only the named region is swapped — no navigation, so a
 // Sign out tap a second later is never swallowed. Any failure → plain reload
 // (the pre-292 behavior), never a stuck screen.
-const swapIn292Script = () => `function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); } catch (e) {} }   // Block 388 (the Body/Build home card has no netJs)
+const swapIn292Script = () => `function supAfter388(o){ try { if (o && o.ok && o.sup388) sessionStorage.setItem("sup388", JSON.stringify({ at: o.sup388.at || "", name: o.sup388.name || "", line_id: o.sup388.line_id == null ? null : o.sup388.line_id, t: Date.now() })); if (o && o.ok && o.bdn387 && o.bdn387.tasks) sessionStorage.setItem("bdn387", JSON.stringify({ tasks: o.bdn387.tasks, t: Date.now() })); } catch (e) {} }   // Block 388 (the Body/Build home card has no netJs)
 function swapIn292(sel, what, autoOut, html373){
     var el = document.querySelector(sel);
     try { var now = new Date(); var hh = now.getHours() % 12 || 12, mm = String(now.getMinutes()).padStart(2, "0"), ap = now.getHours() >= 12 ? "PM" : "AM";
@@ -17938,6 +18057,7 @@ const handleRequest355 = async (req, res) => {
       const kind = reason === "Lunch" ? "clock_out_lunch"
         : (reason === "End of shift" || reason === "End of day") ? "clock_out_shift" : "clock_out_early";
       const row373 = { employee_id: empId, kind, reason: reason97 || null, claimed_at: claimed_at || new Date().toISOString() };
+      const bdn387P = eod388 && Number(lastOut107.line_id) === KL_LINE385 ? bdEodAsk387(empId).catch((e) => { console.error("build note ask skipped:", e && e.message); return null; }) : null;   // Block 387c: read alongside the punch — never slows it
       const [, cardOut373] = await Promise.all([   // Block 373: card built alongside the write (its reads never touch clock_event)
         db("clock_event", { method: "POST", body: JSON.stringify(row373) }),
         punchCard373(card373, empId, row373),
@@ -17951,7 +18071,8 @@ const handleRequest355 = async (req, res) => {
         const who388 = eod388 && supCfg388 && supCfg388.on ? supWho388((supMe388 || [])[0], supIns388) : { ok: false };
         if (who388.ok) { supMark388(empId, who388.dept); sup388 = { at: phx12_290(row373.claimed_at), name: String(((supMe388 || [])[0] || {}).first_name || ""), line_id: lastOut107.line_id == null ? null : Number(lastOut107.line_id) }; }
       } catch (e388) { console.error("supplies follow-up skipped:", e388 && e388.message); }
-      return json(200, { ok: true, ...cardOut373, ...(sup388 ? { sup388 } : {}) });   // Block 373: the dept card rides the answer
+      const bdn387 = bdn387P ? await bdn387P : null;
+      return json(200, { ok: true, ...cardOut373, ...(sup388 ? { sup388 } : {}), ...(bdn387 ? { bdn387 } : {}) });   // Block 373: the dept card rides the answer (Block 387c: + the build note ask)
     }
 
     // SWITCH LINE (Q107): one tap = clock out of the current line + clock in
@@ -22552,11 +22673,12 @@ self.addEventListener("notificationclick", (e) => {
       if (!meB) { if (isPageB) { res.writeHead(302, { Location: "/login" }); return res.end(); } return json(401, { ok: false, error: "Signed out" }); }
       if (isPageB && meB.must_change_pin) { res.writeHead(302, { Location: "/change-pin" }); return res.end(); }
       const edB = bdMoney387(meB);
-      if (!onB && !edB) { if (isPageB) { res.writeHead(302, { Location: "/home" }); return res.end(); } return json(403, { ok: false, error: "The Build Department isn't turned on yet" }); }
-      if (!isPageB && req.method === "POST" && !edB) return json(403, { ok: false, error: "Admins and accounting only" });
+      const missOffB = !onB && !edB && url.pathname === "/api/bjob/missing" && req.method === "POST";   // Fable audit: the Kill List's "Missing a part" works while the Build Department switch is still OFF (their own task only — checked below)
+      if (!onB && !edB && !missOffB) { if (isPageB) { res.writeHead(302, { Location: "/home" }); return res.end(); } return json(403, { ok: false, error: "The Build Department isn't turned on yet" }); }
+      if (!isPageB && req.method === "POST" && !edB && !["/api/bjob/note", "/api/bjob/missing"].includes(url.pathname)) return json(403, { ok: false, error: "Admins and accounting only" });   // Block 387c: anyone on the build can write a job note or report a missing part
       const nowB = new Date();
       const jobB = async (id) => { if (!isUuid(id)) return null; const [j] = await db(`kill_job?select=*&id=eq.${id}`); return j && j.kind !== "shop" ? j : null; };
-      const nextNoB = async () => { const [m] = await db(`kill_job?select=job_no&order=job_no.desc&limit=1`); return (m ? Number(m.job_no) || 0 : 0) + 1; };
+      const nextNoB = async () => { const [m] = await db(`kill_job?select=job_no&order=job_no.desc&limit=1`); return Math.max((m ? Number(m.job_no) || 0 : 0) + 1, BD_FIRST_NO387); };   // Block 387c (Daniel 12/4 10:42): numbering starts at J-4319, not J-0001
       // ===== Block 387b: job time, the daily sheet, billing (admins + Kailey — edB) =====
       if ((url.pathname === "/build/billing" || url.pathname === "/build/daily" || url.pathname === "/build/daily.csv" || /^\/build\/[^/]+\/(time|bill|bill\.csv)$/.test(url.pathname)) && req.method === "GET") {
         if (!edB) { res.writeHead(302, { Location: "/build" }); return res.end(); }
@@ -22697,7 +22819,7 @@ self.addEventListener("notificationclick", (e) => {
       }
       if (url.pathname.startsWith("/build/") && req.method === "GET") {
         let noB = ""; try { noB = decodeURIComponent(url.pathname.slice("/build/".length)); } catch (eB) { noB = ""; }
-        const D = await bdJobData387(noB);
+        const D = await bdJobData387(noB); if (D) D.logAll = url.searchParams.get("log") === "all";   // Block 387c
         if (!D) return send(404, "text/html; charset=utf-8", bdShell387(meB, "Not found", `<div class="bd-c">That build job isn't here. <a href="/build" style="color:#5eaeff">All build jobs</a></div>`, onB));
         return send(200, "text/html; charset=utf-8", bdJobPage387(meB, D, onB));
       }
@@ -22738,11 +22860,12 @@ self.addEventListener("notificationclick", (e) => {
           const status = act === "cancel" ? "cancelled" : act;
           if (status === "cancelled") { const ts = await db(`kill_task?select=id&job_id=eq.${j0.id}`); const h = ts.length ? await klHours385({ taskIds: ts.map((t) => t.id) }, 0, Date.now() + 60000) : [];
             if (h.some((x) => x.ms > 0)) return json(400, { ok: false, error: "Time has been worked on this job — finish it or put it on hold instead" }); }
-          await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ status, ...(status === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : status === "open" ? { done_at: null, done_by: null } : {}), updated_at: nowB.toISOString() }) });
+          const reopenB = status === "open" && j0.status === "done", whyB = String(b.reason || "").trim().slice(0, 300);   // Block 387c: a finished job that comes back keeps one timeline — when, who, why
+          await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ status, ...(status === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : status === "open" ? { done_at: null, done_by: null } : {}), ...(reopenB ? { reopened_at: nowB.toISOString(), reopened_by: meB.id, reopen_reason: whyB } : {}), updated_at: nowB.toISOString() }) });
           let offB = 0;   // Fable audit: a cancelled job's open tasks must not sit on the crew's Kill List waiting to be started
           if (status === "cancelled") { const hit = await db(`kill_task?job_id=eq.${j0.id}&state=in.(open,requested,planned)`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) }); offB = Array.isArray(hit) ? hit.length : 0; }
           if (offB) logEvent("build.job_tasks_cancelled", meB.id, { job_id: j0.id, title: j0.title, tasks: offB });
-          logEvent(j0.status === "done" && status === "open" ? "build.job_reopened" : "build.job_" + status, meB.id, { job_id: j0.id, title: j0.title, was: j0.status });
+          logEvent(reopenB ? "build.job_reopened" : "build.job_" + status, meB.id, { job_id: j0.id, title: j0.title, was: j0.status, ...(reopenB ? { reason: whyB, done_at_was: j0.done_at } : {}) });
           return json(200, { ok: true });
         }
         return json(400, { ok: false, error: "Unknown action" });
@@ -22838,6 +22961,68 @@ self.addEventListener("notificationclick", (e) => {
         const title = String(b.title || "").trim().slice(0, 140); if (!title) return json(400, { ok: false, error: "Type the task" });
         await newTasksB(j0, [{ title, est: estB(b.est_hours), phase_id: ph ? ph.id : null }]);
         return json(200, { ok: true });
+      }
+      // ===== Block 387c: ON THE FLOOR — job notes · missing parts · changes (Plan 104 §10b #8 #12, §11 note 3) =====
+      if (url.pathname === "/api/bjob/note" && req.method === "POST") {   // anyone on the build (the gate above lets the crew through for this one)
+        const b = await body(req);
+        if (b.action === "hide") {
+          if (!edB) return json(403, { ok: false, error: "Admins and accounting only" });
+          if (!isUuid(b.id)) return json(400, { ok: false, error: "Which note?" }); const [n] = await db(`job_note?select=*&id=eq.${b.id}`); if (!n) return json(404, { ok: false, error: "That note isn't there anymore" });
+          await db(`job_note?id=eq.${n.id}`, { method: "PATCH", body: JSON.stringify({ hidden: true }) }); logEvent("build.job_note_hidden", meB.id, { job_id: n.job_id, note_id: n.id, note: n.note, author_id: n.author_id }); return json(200, { ok: true });
+        }
+        const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const note = String(b.note || "").trim().slice(0, 2000); if (!note) return json(400, { ok: false, error: "Type the note" });
+        const internal = edB && b.internal === true;   // only admins + accounting can make a note internal
+        await db("job_note", { method: "POST", body: JSON.stringify({ job_id: j0.id, author_id: meB.id, note, internal }) });
+        logEvent("build.job_note", meB.id, { job_id: j0.id, note, internal }); return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/missing" && req.method === "POST") {   // anyone on the build reports; admins / accounting, Build + Warehouse managers or the reporter mark it got
+        const b = await body(req);
+        if (b.action === "got") {
+          if (!isUuid(b.id)) return json(400, { ok: false, error: "Which part?" }); const [m] = await db(`job_missing_part?select=*&id=eq.${b.id}`); if (!m) return json(404, { ok: false, error: "That isn't there anymore — reload" });
+          if (!bdCanGot387(meB, m) || (missOffB && m.reported_by !== meB.id)) return json(403, { ok: false, error: "Ross, accounting, a Build or Warehouse manager — or whoever reported it — marks it got" });
+          if (m.got_at) return json(200, { ok: true });
+          const gn = String(b.note || "").trim().slice(0, 300);
+          await db(`job_missing_part?id=eq.${m.id}`, { method: "PATCH", body: JSON.stringify({ got_at: nowB.toISOString(), got_by: meB.id, got_note: gn }) });
+          const jG = await jobB(m.job_id);
+          logEvent("build.missing_part_got", meB.id, { job_id: m.job_id, task_id: m.task_id, part_id: m.id, what: m.what, note: gn, open_minutes: Math.round((nowB.getTime() - new Date(m.reported_at).getTime()) / 60000) });
+          if (m.reported_by && m.reported_by !== meB.id) void notify("kill.missing_part_got", [m.reported_by], `Got it: ${m.what}`, `${klName385(meB)} marked the missing part as here${jG ? ` (${klNo385(jG)})` : ""}.`, jG ? bdUrl387(jG) : "/kill");
+          return json(200, { ok: true });
+        }
+        if (b.action !== "report") return json(400, { ok: false, error: "Unknown action" });
+        let t = null, j0 = null;
+        if (b.task_id) { if (!isUuid(b.task_id)) return json(400, { ok: false, error: "Which task?" }); [t] = await db(`kill_task?select=*&id=eq.${b.task_id}`); if (!t || !t.job_id) return json(400, { ok: false, error: "That task isn't on a build job" }); j0 = await jobB(t.job_id);
+          if (missOffB && !klSees385(meB, t)) return json(403, { ok: false, error: "That task isn't yours" }); }   // Fable audit: with the Build pages on, anyone who can open the job can report (the button is on every open task there)
+        else j0 = missOffB ? null : await jobB(b.job_id);
+        if (!j0) return json(400, { ok: false, error: "That isn't on a build job" });
+        const what = String(b.what || "").trim().slice(0, 200); if (!what) return json(400, { ok: false, error: "What part is missing?" });
+        const mnote = String(b.note || "").trim().slice(0, 500);
+        await db("job_missing_part", { method: "POST", body: JSON.stringify({ job_id: j0.id, task_id: t ? t.id : null, what, note: mnote, reported_by: meB.id }) });
+        logEvent("build.missing_part", meB.id, { job_id: j0.id, task_id: t ? t.id : null, what, note: mnote });
+        // Daniel 12/4 08:40: the bell goes to every admin except Kerry + Rob (the inspection-alarm group)
+        void inspAdmins397().then((ids) => notify("kill.missing_part", ids.filter((id) => id !== meB.id), `Missing part — ${klNo385(j0)}: ${what}`, `${klName385(meB)}${t ? ` on “${t.title}”` : ""}${mnote ? `: ${mnote}` : ""}.`, bdUrl387(j0))).catch((e) => console.error("missing-part bell failed:", e.message));
+        return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/change" && req.method === "POST") {   // admins + accounting (the gate above)
+        const b = await body(req);
+        if (b.action === "remove") {
+          if (!isUuid(b.id)) return json(400, { ok: false, error: "Which change?" }); const [c] = await db(`job_change?select=*&id=eq.${b.id}&voided=is.false`); if (!c) return json(404, { ok: false, error: "That change isn't there anymore" });
+          await db(`job_change?id=eq.${c.id}`, { method: "PATCH", body: JSON.stringify({ voided: true, edited_by: meB.id, edited_at: nowB.toISOString() }) });
+          logEvent("build.change_removed", meB.id, { job_id: c.job_id, change_id: c.id, was: c }); return json(200, { ok: true });
+        }
+        const what = String(b.what || "").trim().slice(0, 2000); if (!what) return json(400, { ok: false, error: "What changed?" });
+        const how = BD_HOW387[b.approved_how] ? b.approved_how : "";
+        const row = { what, approved_how: how, approved_who: how ? String(b.approved_who || "").trim().slice(0, 120) : "", approved_on: how && /^\d{4}-\d{2}-\d{2}$/.test(String(b.approved_on || "")) ? b.approved_on : null };
+        if (b.id) {
+          if (!isUuid(b.id)) return json(400, { ok: false, error: "Which change?" }); const [c] = await db(`job_change?select=*&id=eq.${b.id}&voided=is.false`); if (!c) return json(404, { ok: false, error: "That change isn't there anymore" });
+          await db(`job_change?id=eq.${c.id}`, { method: "PATCH", body: JSON.stringify({ ...row, edited_by: meB.id, edited_at: nowB.toISOString() }) });
+          logEvent("build.change_edited", meB.id, { job_id: c.job_id, change_id: c.id, was: { what: c.what, approved_how: c.approved_how, approved_who: c.approved_who, approved_on: c.approved_on }, now: row }); return json(200, { ok: true });
+        }
+        const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const tt = String(b.task_title || "").trim().slice(0, 140); let taskId = null;
+        if (tt) { const ph = await phaseOfB(j0.id, b.phase_id); if (ph === undefined) return json(400, { ok: false, error: "That phase isn't on this job" }); const [mk] = await newTasksB(j0, [{ title: tt, est: null, phase_id: ph ? ph.id : null }]); taskId = mk ? mk.id : null; }
+        await db("job_change", { method: "POST", body: JSON.stringify({ job_id: j0.id, ...row, task_id: taskId, added_by: meB.id }) });
+        logEvent("build.change_added", meB.id, { job_id: j0.id, ...row, task_id: taskId, task_title: tt || null }); return json(200, { ok: true });
       }
       // Block 387b (Daniel 09:35): Ross puts planned tasks on the Kill List when it's time — the Build department, a person (any
       // department can help), or back to planned (only while nobody has worked on it). Bells only when the Kill List switch is ON.
@@ -23045,14 +23230,15 @@ self.addEventListener("notificationclick", (e) => {
           db(`kill_photo?select=id,uploaded_by,created_at,hidden&task_id=eq.${tq}&order=created_at.asc`), db(`kill_work?select=employee_id,started_at,ended_at,voided,billable&task_id=eq.${tq}&voided=is.false&ended_at=is.null`), klOnNow385(), klHours385({ taskIds: [tq] }, 0, Date.now() + 60000)]);
         if (!t) return json(404, { ok: false, error: "That task isn't there anymore" });
         if (!klSees385(meK, t) && !(mgrK && klCanEdit385(meK, t, E.by))) return json(403, { ok: false, error: "That task isn't yours to see" });
-        const job = t.job_id ? (await db(`kill_job?select=*&id=eq.${t.job_id}`))[0] || null : null;
+        const [job, missT] = t.job_id ? await Promise.all([db(`kill_job?select=*&id=eq.${t.job_id}`).then((r) => r[0] || null), db(`job_missing_part?select=id,task_id,what,note,reported_by,reported_at&job_id=eq.${t.job_id}&got_at=is.null&order=reported_at.asc&limit=50`).catch(() => [])]) : [null, []];   // Block 387c
         const liveT = work.filter((w) => klLive385(w, onNowT, E.by));
         const hBy = {}; for (const h of hrs) hBy[h.employee_id] = (hBy[h.employee_id] || 0) + h.ms;
         const canEdit = klCanEdit385(meK, t, E.by), seeHidden = canEdit;
         return json(200, { ok: true, task: { id: t.id, title: t.title, details: t.details, pri: t.priority || 0, state: t.state, est: t.job_id && !bdMoney387(meK) ? null : t.est_hours, due: t.due_date,   /* Block 387 */ depts: klArr385(t.depts), mgr_depts: klArr385(t.mgr_depts), people: klArr385(t.people),
             who: klWho385(t, E.by), dept: klDeptOf385(t, E.by), color: KL_COLOR385[klDeptOf385(t, E.by)] || "#8e8e93", job_id: t.job_id, created_by: klName385(E.by[t.created_by]), created_at: t.created_at,
             done_at: t.done_at, done_by: klName385(E.by[t.done_by]), requested_by: klName385(E.by[t.requested_by]), request_note: t.request_note || "", decline_reason: t.decline_reason || "", reopen_reason: t.reopen_reason || "" },
-          job: job ? { id: job.id, no: klNo385(job), title: job.title, kind: KL_KINDS385[job.kind] || "", billable: job.billable } : null,
+          job: job ? { id: job.id, no: klNo385(job), title: job.title, kind: KL_KINDS385[job.kind] || "", billable: job.billable, build: job.kind !== "shop", url: job.kind !== "shop" ? bdUrl387(job) : null } : null,
+          missing: job && job.kind !== "shop" ? missT.map((m) => ({ id: m.id, what: m.what, note: m.note, here: m.task_id === t.id, by: klName385(E.by[m.reported_by]), at: m.reported_at })) : [],   // Block 387c
           steps: steps.filter((x) => !x.cancelled).map((x) => ({ id: x.id, text: x.text, checked: Boolean(x.checked_at), by: klName385(E.by[x.checked_by]), at: x.checked_at, added: klName385(E.by[x.added_by]) })),
           notes: notes.filter((n) => seeHidden || !n.hidden).map((n) => ({ id: n.id, note: n.note, by: klName385(E.by[n.author_id]), at: n.created_at, hidden: n.hidden })),
           photos: photos.filter((p) => seeHidden || !p.hidden).map((p) => ({ id: p.id, by: klName385(E.by[p.uploaded_by]), at: p.created_at })),
@@ -23146,6 +23332,9 @@ self.addEventListener("notificationclick", (e) => {
         if (!sees && !canEdit) return json(403, { ok: false, error: "That task isn't yours" });
         const jl = { task_id: t.id, job_id: t.job_id || null };   // re-audit 11/19: every log entry names the job too (Build Jobs history, Plan 103 note)
         const stepsOpen = async () => (await db(`kill_step?select=id,checked_at,cancelled&task_id=eq.${t.id}`)).filter((x) => !x.cancelled && !x.checked_at);
+        // Block 387c (Plan 104 §11 note 3 — "encourage notes, don't force"): Pause / Done on a BUILD task asks "What did you do?" (Skip is one tap)
+        const askNoteK = async () => { if (!t.job_id) return null; try { const [[jA], nA] = await Promise.all([db(`kill_job?select=job_no,kind&id=eq.${t.job_id}`), db(`kill_note?select=id&task_id=eq.${t.id}&author_id=eq.${meK.id}&created_at=gte.${new Date(Date.now() - 3600000).toISOString()}&limit=1`)]);
+          return !jA || jA.kind === "shop" || nA.length ? null : { title: t.title, job: klNo385(jA) }; } catch (eA) { return null; } };
         if (act === "start") {
           if (t.state !== "open") return json(400, { ok: false, error: t.state === "done" ? "That one is already done" : "That task isn't open" });
           const [last, mine, jobRows] = await Promise.all([lastPunchK(meK.id), myOpenK(), t.job_id ? db(`kill_job?select=id,billable,status&id=eq.${t.job_id}`) : []]);
@@ -23183,9 +23372,9 @@ self.addEventListener("notificationclick", (e) => {
         if (act === "pause") {
           const mine = (await myOpenK()).filter((w) => w.task_id === t.id);
           if (!mine.length) return json(200, { ok: true });
-          await db(`kill_work?id=in.(${mine.map((w) => w.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ ended_at: nowK.toISOString(), end_reason: "pause" }) });
+          const [, askP] = await Promise.all([db(`kill_work?id=in.(${mine.map((w) => w.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ ended_at: nowK.toISOString(), end_reason: "pause" }) }), askNoteK()]);
           logEvent("kill.pause", meK.id, { ...jl });
-          return json(200, { ok: true });
+          return json(200, { ok: true, ...(askP ? { ask_note: askP } : {}) });
         }
         if (act === "undo") {
           const mine = (await myOpenK()).filter((w) => w.task_id === t.id);
@@ -23203,11 +23392,11 @@ self.addEventListener("notificationclick", (e) => {
           await db(`kill_task?id=eq.${t.id}`, { method: "PATCH", body: JSON.stringify({ state: "done", done_at: nowK.toISOString(), done_by: meK.id, updated_at: nowK.toISOString() }) });
           const open = await db(`kill_work?select=id,employee_id&task_id=eq.${t.id}&ended_at=is.null&voided=is.false`);
           if (open.length) await db(`kill_work?id=in.(${open.map((w) => w.id).join(",")})`, { method: "PATCH", body: JSON.stringify({ ended_at: nowK.toISOString(), end_reason: "done" }) });
-          const hrs = await klHours385({ taskIds: [t.id] }, 0, Date.now() + 60000), hT = klH385(hrs.reduce((a, h) => a + h.ms, 0));
+          const [hrs, askD] = await Promise.all([klHours385({ taskIds: [t.id] }, 0, Date.now() + 60000), open.some((w) => w.employee_id === meK.id) || !canEdit ? askNoteK() : null]),   /* Fable audit: the crew is asked; an admin / manager closing a task he wasn't working (Ross, from the office) is not */ hT = klH385(hrs.reduce((a, h) => a + h.ms, 0));
           logEvent("kill.done", meK.id, { ...jl, title: t.title, hours: hT, unchecked_steps: left.length, others_stopped: open.filter((w) => w.employee_id !== meK.id).map((w) => w.employee_id) });
           bellK("kill.done", [t.created_by, t.requested_by].filter((id) => id && id !== meK.id), `Done: ${t.title}`, `${klName385(meK)} finished it · ${hT} h${left.length ? ` · ${left.length} step${left.length === 1 ? "" : "s"} left unchecked` : ""}.`, "/killlist");
           bellK("kill.done_by_other", open.map((w) => w.employee_id).filter((id) => id !== meK.id), `${klName385(meK)} finished ${t.title}`, "Your time on it stopped. Tap ↩ Back on your Home screen to go back to what you were on.", "/home");
-          return json(200, { ok: true, hours: hT });
+          return json(200, { ok: true, hours: hT, ...(askD ? { ask_note: askD } : {}) });
         }
         if (act === "reopen") {
           if (!canEdit) return json(403, { ok: false, error: "Admins and managers only" });
