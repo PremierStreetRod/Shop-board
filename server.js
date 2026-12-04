@@ -529,7 +529,7 @@ async function klBar385(empId) {
 // the two pages are one shell + the script (lists, task cards, the editor all draw from /api/kill/*)
 function klPage385(me, mode, on) {
   const adm = mode === "admin", isAdm = klAdmin385(me), acct = isAdm || (me.role === "manager" && me.department === "Accounting");
-  const tabs = adm ? [...(acct ? [["jobs", "Jobs"]] : []), ["open", "Open tasks"], ...(isAdm ? [["requested", "Requested"]] : []), ["done", "Done"]] : [["mine", "My list"], ["requests", "My requests"], ["done", "Recently done"]]   /* Fable audit: ONE list — mine + my department's (the bar says "4 for you"; the page must open on those 4) */;
+  const tabs = adm ? [["open", "Open tasks"],   /* Block 387: the Jobs tab moved to Build jobs */ ...(isAdm ? [["requested", "Requested"]] : []), ["done", "Done"]] : [["mine", "My list"], ["requests", "My requests"], ["done", "Recently done"]]   /* Fable audit: ONE list — mine + my department's (the bar says "4 for you"; the page must open on those 4) */;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <meta name="robots" content="noindex, nofollow"><title>Kill List</title>${style}</head>
@@ -538,7 +538,7 @@ function klPage385(me, mode, on) {
   ${nav196(me)}
   ${!on ? `<div style="background:#2a2200;border:1px solid #7a5900;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#ffd60a;font-weight:700">The Kill List switch is OFF — only admins see this. Load tasks now; the crew sees them when it's turned on (Admin console → Features).</div>` : ""}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:6px 0">&#9889; Kill List${adm ? "" : ` <span style="opacity:.6;font-size:.6em;font-weight:400">— ${klEsc385(me.first_name)}</span>`}</h2>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">${adm ? `<button class="kl-b kl-dn" data-new="task">+ New task</button>${acct ? `<button class="kl-b" data-new="job">+ New job</button>` : ""}${acct ? `<a class="kl-b" href="/killlist/labor" style="text-decoration:none">Labor by job</a>` : ""}` : `<button class="kl-b" data-new="req">+ Request a task</button>${isAdm || klMgr385(me) ? `<a class="kl-b" href="/killlist" style="text-decoration:none">Manage</a>` : ""}`}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${adm ? `<button class="kl-b kl-dn" data-new="task">+ New task</button>${acct ? `<a class="kl-b" href="/build" style="text-decoration:none">Build jobs</a>` : ""}${acct ? `<a class="kl-b" href="/killlist/labor" style="text-decoration:none">Labor by job</a>` : ""}` : `<button class="kl-b" data-new="req">+ Request a task</button>${isAdm || klMgr385(me) ? `<a class="kl-b" href="/killlist" style="text-decoration:none">Manage</a>` : ""}`}</div></div>
   <div id="kl-me"></div>
   <div id="kl385app" data-mode="${adm ? "admin" : "staff"}" data-me="${klEsc385(me.id)}">
     <div class="kl-tabs" id="kl-tabs">${tabs.map(([k, l]) => `<button class="kl-tab" data-tab="${k}">${l}</button>`).join("")}</div>
@@ -549,6 +549,229 @@ function klPage385(me, mode, on) {
 </div>
 <script src="/kl385.js?v=${KL_VER385}"></script>
 </body></html>`;
+}
+// ============================================================================
+// Block 387 (Daniel 12/4 08:20–08:40 — Plan 104 §10): THE BUILD DEPARTMENT — core.
+// A Build job = the customer vehicle's file (kill_job, J-number for life — editable to match Coyote: J- + Coyote's number).
+// Its work = Kill List tasks on the job, grouped by PHASE (job_phase). Ross ticks the phases a build needs from the phase
+// library and adds tasks from the task library (Ross's Build_Template.xlsx: 28 phases · 371 tasks · est. hours), then edits
+// anything. Estimates (and hours, Coyote numbers, the contract) = admins + Kailey only. Contract: a checkbox + date + an
+// optional signed copy behind one big "Attach signed contract" button — no reminders (Daniel 08:29).
+// Master switch build_dept: OFF = admins + Kailey only; ON = everyone gets the read-only crew view. Reads ride one wave per page.
+// ============================================================================
+async function bdOn387() {   // rides the 60 s read memory
+  const rows = await db(`feature_toggle?select=key,enabled&key=eq.build_dept`).catch(() => []);
+  const on = Boolean((rows || []).find((r) => r.key === "build_dept" && r.enabled === true)); BD_NAV_ON387 = on; return on;
+}
+if (DB_READY) { setTimeout(() => { bdOn387().catch(() => {}); }, 4000); setInterval(() => { bdOn387().catch(() => {}); }, 5 * 60 * 1000); }   // the crew's "Build jobs" link is right after a restart (the switch flip also sets it at once)
+const bdMoney387 = (me) => Boolean(me && (me.role === "admin" || (me.role === "manager" && me.department === "Accounting")));   // estimates, hours, Coyote #s, contract, job edits
+const bdAdmin387 = (me) => Boolean(me && me.role === "admin");   // the library
+const BD_KINDS387 = { full_build: "Full build", upgrade: "Upgrade", service: "In & out service" };   // "shop" is retired for Build jobs (Plan 104 §5a)
+const BD_STATUS387 = { open: "In the shop", hold: "On hold", done: "Finished", cancelled: "Cancelled" };
+const bdNoNum387 = (s) => { const m = /^\s*(?:j\s*-?\s*)?(\d{1,9})\s*$/i.exec(String(s == null ? "" : s)); return m ? Number(m[1]) : null; };   // "J-8030", "j8030", "8030" → 8030
+const bdEsc387 = klEsc385;
+const bdUrl387 = (j) => `/build/${encodeURIComponent(klNo385(j))}`;
+function bdPhaseNow387(phases) { const live = phases.filter((p) => !p.removed).sort((a, b) => Number(a.sort) - Number(b.sort)); const i = live.findIndex((p) => !p.done_at); return { n: live.length, i: i < 0 ? live.length : i, cur: i < 0 ? null : live[i] }; }
+function bdShell387(me, title, inner, on) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<meta name="robots" content="noindex, nofollow"><title>${bdEsc387(title)}</title>${style}
+<style>
+  .bd-c{background:#1c1c1e;border:1px solid #2c2c2e;border-radius:14px;padding:14px;margin:0 0 12px}
+  .bd-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .bd-chip{display:inline-block;border:1px solid #3a3a3c;border-radius:999px;padding:2px 10px;font-size:.8rem;color:#d1d1d6;margin:0 4px 4px 0;white-space:nowrap}
+  .bd-chip.ok{border-color:#1f6f3a;color:#30d158}.bd-chip.or{border-color:#7a5900;color:#ffd60a}
+  .bd-in{background:#111;color:#fff;border:1px solid #3a3a3c;border-radius:8px;padding:8px 10px;font-size:16px;box-sizing:border-box}
+  .bd-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.bd-g label{display:block;font-size:.8rem;color:#a1a1a6;margin-bottom:3px}.bd-g .bd-in{width:100%}
+  table.bd-t{width:100%;border-collapse:collapse}table.bd-t th{text-align:left;font-size:.78rem;color:#8e8e93;font-weight:600;padding:6px 6px;border-bottom:1px solid #2c2c2e}
+  table.bd-t td{padding:8px 6px;border-bottom:1px solid #2c2c2e;vertical-align:top}table.bd-t tr:last-child td{border-bottom:0}
+  .bd-ph{border:1px solid #2c2c2e;border-radius:12px;margin:0 0 10px;overflow:hidden}.bd-ph>.bd-phh{background:#232325;padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .bd-ph.done>.bd-phh{opacity:.75}.bd-phn{font-weight:700;flex:1 1 auto}.bd-tk{padding:8px 12px;border-top:1px solid #2c2c2e;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .bd-tk .tt{flex:1 1 220px}.bd-tk.dn .tt{color:#8e8e93;text-decoration:line-through}.bd-est{width:76px}.bd-sm{font-size:.82rem;color:#8e8e93}
+  .bd-lib{max-height:340px;overflow:auto;border:1px solid #2c2c2e;border-radius:10px;padding:6px 10px;margin:8px 0;background:#111}.bd-lib label{display:flex;gap:8px;align-items:center;padding:5px 0;font-size:.95rem}
+  .bd-lib input{width:20px;height:20px}.bd-att{font-size:1.05rem;font-weight:700;padding:12px 18px;border-radius:12px;border:2px solid #0a84ff;background:#0a2a4d;color:#fff;cursor:pointer}
+  details.bd-d>summary{cursor:pointer;color:#5eaeff;font-weight:600;padding:4px 0}
+  a.bd-a{display:inline-block;padding:8px 14px;border:1px solid #3a3a3c;border-radius:10px;background:#2c2c2e;color:#fff;text-decoration:none;font-size:.95rem}a.bd-a.on{background:#0a84ff;border-color:#0a84ff}
+  @media print{.noprint{display:none!important}body{background:#fff;color:#000}}
+</style></head>
+<body><div class="wrap" style="max-width:1000px">
+  <div class="logo">SHOP <span>BOARD</span></div>
+  ${nav196(me)}
+  ${!on ? `<div class="noprint" style="background:#2a2200;border:1px solid #7a5900;border-radius:12px;padding:10px 14px;margin:0 0 12px;color:#ffd60a;font-weight:700">The Build Department switch is OFF — only admins and accounting see this. Set the jobs up now; the crew sees them when it's turned on (Admin console → Features).</div>` : ""}
+  ${inner}
+</div>
+<script>
+  /* Block 387: every save reloads in place (scroll kept — Block 395's rule: land exactly where you left off) */
+  (function(){ try { var y = sessionStorage.getItem("bd387y"); if (y != null) { sessionStorage.removeItem("bd387y"); window.scrollTo(0, Number(y) || 0); } } catch (e) {} })();
+  function bdPost(url, b, btn, then){ if (btn) btn.disabled = true; return fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b || {}) })
+    .then(function(r){ return r.json().catch(function(){ return { ok: false, error: "Something went wrong — try again" }; }); })
+    .then(function(j){ if (!j.ok) { if (btn) btn.disabled = false; alert(j.error || "That didn't save"); return j; } if (then) return then(j); try { sessionStorage.setItem("bd387y", String(window.scrollY)); } catch (e) {} location.reload(); return j; })
+    .catch(function(){ if (btn) btn.disabled = false; alert("Network hiccup — try again"); }); }
+  function bdV(id){ var e = document.getElementById(id); return e ? e.value : ""; }
+</script>
+</body></html>`;
+}
+// the job form (new + edit) — editors only
+function bdJobForm387(j, delivery, nextNo) {
+  const v = (k) => bdEsc387(j ? j[k] || "" : "");
+  const cabs = j && j._orders ? j._orders.join(", ") : "";
+  const kinds = Object.entries(BD_KINDS387).map(([k, l]) => `<option value="${k}"${j && j.kind === k ? " selected" : ""}>${l}</option>`).join("");
+  const dm = (j && j.delivery_method) || "";
+  const dels = [...new Set([...delivery, ...(dm && !delivery.includes(dm) ? [dm] : [])])];
+  return `<div class="bd-g">
+    <div><label>J-number (match Coyote — e.g. J-8030)</label><input class="bd-in" id="bf-no" value="${j ? bdEsc387(klNo385(j)) : `J-${String(nextNo).padStart(4, "0")}`}" maxlength="12"></div>
+    <div><label>Customer</label><input class="bd-in" id="bf-cust" value="${v("customer")}" maxlength="120"></div>
+    <div><label>Vehicle</label><input class="bd-in" id="bf-veh" value="${v("vehicle")}" maxlength="120" placeholder="1967 Chevy C10"></div>
+    <div><label>Kind</label><select class="bd-in" id="bf-kind">${kinds}</select></div>
+    <div><label>Coyote customer #</label><input class="bd-in" id="bf-ccust" value="${v("coyote_customer")}" maxlength="40"></div>
+    <div><label>Coyote order #</label><input class="bd-in" id="bf-cord" value="${v("coyote_order")}" maxlength="40"></div>
+    <div><label>How it leaves when finished</label><select class="bd-in" id="bf-del"><option value="">— pick later —</option>${dels.map((d) => `<option${d === dm ? " selected" : ""}>${bdEsc387(d)}</option>`).join("")}</select></div>
+    <div><label>Our production cab (order #, optional)</label><input class="bd-in" id="bf-cabs" value="${bdEsc387(cabs)}" maxlength="200" placeholder="23979 — more than one: 23979, 24001"></div>
+    <div style="grid-column:1/-1"><label>Job name (blank = Customer — Vehicle)</label><input class="bd-in" id="bf-title" value="${v("title")}" maxlength="140"></div>
+    <div style="grid-column:1/-1"><label>Notes (admins + accounting only — the crew doesn't see these)</label><textarea class="bd-in" id="bf-notes" rows="2" maxlength="2000" style="width:100%">${v("notes")}</textarea></div>
+  </div>
+  <div style="margin-top:10px"><button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdPost('/api/bjob/job',{id:${j ? `'${j.id}'` : "null"},no:bdV('bf-no'),customer:bdV('bf-cust'),vehicle:bdV('bf-veh'),kind:bdV('bf-kind'),coyote_customer:bdV('bf-ccust'),coyote_order:bdV('bf-cord'),delivery_method:bdV('bf-del'),cabs:bdV('bf-cabs').split(',').map(function(x){return x.trim();}).filter(Boolean),title:bdV('bf-title'),notes:bdV('bf-notes')},this${j ? "" : ",function(r){location.href=r.url;}"})">${j ? "Save changes" : "Create the job"}</button></div>`;
+}
+async function bdListData387(st, q) {
+  // Fable audit: the jobs first, then ONLY the shown jobs' phases + tasks (was: every task of every job ever, 1,000 rows at a time — a full build is ~370 tasks)
+  const jobs = await dbAll252(`kill_job?select=*&kind=neq.shop&order=sort.asc,created_at.asc,id.asc`);
+  let phases = [], tasks = [];
+  let jl = jobs.filter((j) => st === "done" ? j.status === "done" : st === "cancelled" ? j.status === "cancelled" : ["open", "hold"].includes(j.status));
+  if (q) { const qq = q.toLowerCase(); jl = jl.filter((j) => [klNo385(j), j.title, j.customer, j.vehicle, j.coyote_order, j.coyote_customer].join(" ").toLowerCase().includes(qq)); }
+  if (st === "done") jl.sort((a, b) => String(b.done_at || "").localeCompare(String(a.done_at || "")));
+  jl = jl.slice(0, 200);
+  if (jl.length) [phases, tasks] = await Promise.all([klIn385(`job_phase?select=id,job_id,name,sort,done_at,removed&removed=is.false&job_id=in.(`, jl.map((j) => j.id), `&order=sort.asc,id.asc`).catch(() => []),
+    klIn385(`kill_task?select=id,job_id,state&job_id=in.(`, jl.map((j) => j.id), `&order=id.asc`)]);
+  return jl.map((j) => { const ts = tasks.filter((t) => t.job_id === j.id && !["cancelled", "declined"].includes(t.state)); const pn = bdPhaseNow387(phases.filter((p) => p.job_id === j.id));
+    return { j, tasks: ts.length, done: ts.filter((t) => t.state === "done").length, phase: pn }; });
+}
+function bdListPage387(me, rows, st, q, on, delivery, nextNo) {
+  const ed = bdMoney387(me);
+  const tab = (k, l) => `<a class="bd-a${st === k ? " on" : ""}" href="/build?st=${k}${q ? `&q=${encodeURIComponent(q)}` : ""}">${l}</a>`;
+  const body = rows.length ? `<table class="bd-t"><tr><th>Job</th><th>Kind</th><th>Phase</th><th>Tasks</th>${ed ? "<th>Coyote</th>" : ""}<th>Leaves by</th><th></th></tr>${rows.map((r) => {
+    const j = r.j, ph = r.phase;
+    return `<tr><td><a href="${bdUrl387(j)}" style="color:#fff;font-weight:700;text-decoration:none">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</a><div class="bd-sm">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}</div></td>
+      <td>${bdEsc387(BD_KINDS387[j.kind] || KL_KINDS385[j.kind] || j.kind)}</td>
+      <td>${ph.n ? (ph.cur ? `${bdEsc387(ph.cur.name)} <span class="bd-sm">(${ph.i + 1} of ${ph.n})</span>` : `<span class="bd-chip ok">All ${ph.n} done</span>`) : '<span class="bd-sm">no phases yet</span>'}</td>
+      <td>${r.done} of ${r.tasks}</td>${ed ? `<td class="bd-sm">${j.coyote_order ? `Order ${bdEsc387(j.coyote_order)}` : "—"}${j.coyote_customer ? `<br>Cust ${bdEsc387(j.coyote_customer)}` : ""}</td>` : ""}
+      <td class="bd-sm">${bdEsc387(j.delivery_method || "—")}</td><td>${j.status === "hold" ? '<span class="bd-chip or">On hold</span>' : ""}</td></tr>`; }).join("")}</table>`
+    : `<div class="bd-sm" style="padding:10px 0">${st === "current" ? "No build jobs in the shop yet." : "Nothing here."}</div>`;
+  return bdShell387(me, "Build jobs", `
+  <div class="bd-h"><h2 style="margin:6px 0">&#128295; Build jobs</h2>${bdAdmin387(me) ? `<a class="bd-a noprint" href="/build/library">Task library</a>` : ""}</div>
+  ${ed ? `<details class="bd-c bd-d noprint"${rows.length || st !== "current" ? "" : " open"}><summary>+ New build job</summary><div style="margin-top:10px">${bdJobForm387(null, delivery, nextNo)}</div></details>` : ""}
+  <div class="bd-c"><div class="bd-h noprint" style="margin-bottom:8px"><div style="display:flex;gap:6px;flex-wrap:wrap">${tab("current", "In the shop")}${tab("done", "Finished")}${tab("cancelled", "Cancelled")}</div>
+    <form method="get" action="/build" style="display:flex;gap:6px"><input type="hidden" name="st" value="${bdEsc387(st)}"><input class="bd-in" name="q" value="${bdEsc387(q)}" placeholder="&#128269; J-number, customer, vehicle, Coyote #" maxlength="80"><button class="b">Search</button></form></div>
+    ${body}</div>`, on);
+}
+async function bdJobData387(no) {
+  const n = bdNoNum387(no); if (n == null) return null;
+  const [j] = await db(`kill_job?select=*&job_no=eq.${n}`); if (!j || j.kind === "shop") return null;
+  const [phases, tasks, plib, tlib, delivery, cabs, emps] = await Promise.all([
+    db(`job_phase?select=*&job_id=eq.${j.id}&removed=is.false&order=sort.asc,created_at.asc`),
+    dbAll252(`kill_task?select=id,title,state,est_hours,phase_id,lib_id,sort,depts,mgr_depts,people,created_at,done_at,done_by&job_id=eq.${j.id}&order=sort.asc,created_at.asc,id.asc`),
+    db(`build_phase_lib?select=id,name,sort&retired=is.false&order=sort.asc,id.asc`).catch(() => []),
+    dbAll252(`build_task_lib?select=id,phase_id,name,est_hours,sort&retired=is.false&order=phase_id.asc,sort.asc,id.asc`).catch(() => []),
+    db(`pick_list_item?select=label&list_key=eq.delivery_method&retired=is.false&order=sort_order.asc`).catch(() => []),
+    klArr385(j.build_ids).length ? db(`build?select=id,order_number,cab_number,state&id=in.(${klArr385(j.build_ids).join(",")})`) : [],
+    db(`employee?select=id,first_name,last_name,department&order=first_name.asc`)]);
+  const live = tasks.filter((t) => !["cancelled", "declined"].includes(t.state));
+  const ids = live.map((t) => t.id);
+  const [steps, hrs] = await Promise.all([ids.length ? klIn385(`kill_step?select=task_id,checked_at&cancelled=is.false&task_id=in.(`, ids, `&order=id.asc`) : [], ids.length ? klHours385({ taskIds: ids }, 0, Date.now() + 60000) : []]);
+  j._orders = cabs.map((c) => String(c.order_number));
+  return { j, phases, tasks: live, plib, tlib, delivery: delivery.map((d) => d.label), cabs, empBy: Object.fromEntries(emps.map((e) => [e.id, e])), steps, hrs };
+}
+function bdJobPage387(me, D, on) {
+  const { j, phases, tasks, plib, tlib, cabs, empBy, steps, hrs } = D;
+  const ed = bdMoney387(me), money = ed;
+  const hBy = {}; for (const h of hrs) hBy[h.task_id] = (hBy[h.task_id] || 0) + h.ms;
+  const stBy = {}; for (const s of steps) { const x = stBy[s.task_id] = stBy[s.task_id] || { n: 0, c: 0 }; x.n++; if (s.checked_at) x.c++; }
+  const pn = bdPhaseNow387(phases);
+  const allDone = tasks.filter((t) => t.state === "done").length;
+  const sumEst = (ts) => Math.round(ts.reduce((a, t) => a + (Number(t.est_hours) || 0), 0) * 10) / 10;
+  const sumH = (ts) => klH385(ts.reduce((a, t) => a + (hBy[t.id] || 0), 0));
+  const task = (t) => { const s = stBy[t.id];
+    return `<div class="bd-tk${t.state === "done" ? " dn" : ""}" data-t="${bdEsc387(t.title)}"><span class="tt">${t.state === "done" ? "&#10003; " : ""}${bdEsc387(t.title)}${s ? ` <span class="bd-sm">· ${s.c} of ${s.n} steps</span>` : ""}${t.state === "done" && t.done_by ? ` <span class="bd-sm">· ${bdEsc387(klName385(empBy[t.done_by]))}</span>` : ""}</span>
+      ${money ? `<span class="bd-sm">est</span> <input class="bd-in bd-est noprint" type="number" min="0" max="999" step="0.25" value="${t.est_hours == null ? "" : Number(t.est_hours)}" onchange="bdPost('/api/bjob/task',{id:'${t.id}',est_hours:this.value},this,function(){})" aria-label="Estimated hours"> <span class="bd-sm">h · ${sumH([t])} h worked</span>` : ""}
+      ${ed ? `<span class="noprint" style="display:flex;gap:4px"><button class="b" title="Rename" aria-label="Rename task" onclick="bdRen387('${t.id}',this)">&#9998;</button><button class="b" onclick="bdMv387('${t.id}','${t.phase_id || ""}',this)">Move</button>${t.state === "open" ? `<button class="b" title="Remove from the job" aria-label="Remove task" onclick="bdRm387('${t.id}',this)">&#10005;</button>` : ""}</span>` : ""}</div>`; };   /* Fable audit: the phase picker is built on tap (was a 28-option select on every one of ~370 rows); rename + remove from here */
+  const libFor = (p) => {
+    const pick = p.lib_id || "";
+    return `<details class="bd-d noprint" style="padding:8px 12px;border-top:1px solid #2c2c2e"><summary>+ Add tasks to ${bdEsc387(p.name)}</summary>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"><span class="bd-sm">From the library:</span><select class="bd-in" onchange="bdLib387('${p.id}',this.value)" id="bl-sel-${p.id}"><option value="">— pick a library phase —</option>${plib.map((l) => `<option value="${l.id}"${l.id === pick ? " selected" : ""}>${bdEsc387(l.name)}</option>`).join("")}</select>
+        <button class="b" onclick="bdAll387('${p.id}',true)">All</button><button class="b" onclick="bdAll387('${p.id}',false)">None</button></div>
+      <div class="bd-lib" id="bl-${p.id}"></div>
+      <button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdAdd387('${p.id}',this)">Add the ticked tasks</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><input class="bd-in" id="bt-${p.id}" placeholder="Or type your own task" maxlength="140" style="flex:1 1 220px"><input class="bd-in bd-est" id="bh-${p.id}" type="number" min="0" step="0.25" placeholder="est h"><button class="b" onclick="bdPost('/api/bjob/task-add',{job_id:'${j.id}',phase_id:'${p.id}',title:bdV('bt-${p.id}'),est_hours:bdV('bh-${p.id}')},this)">+ Add task</button></div></details>`; };
+  const phaseBox = (p, i) => { const ts = tasks.filter((t) => t.phase_id === p.id), d = ts.filter((t) => t.state === "done").length;
+    return `<div class="bd-ph${p.done_at ? " done" : ""}"><div class="bd-phh"><span class="bd-phn">${p.done_at ? "&#10003; " : i === pn.i ? "&#9654; " : ""}${i + 1}. ${bdEsc387(p.name)}</span><span class="bd-sm">${d} of ${ts.length} tasks${money && ts.length ? ` · est ${sumEst(ts)} h · ${sumH(ts)} h worked` : ""}${p.done_at ? ` · done ${phxDate(new Date(p.done_at).getTime())}` : ""}</span>
+      ${ed ? `<span class="noprint" style="display:flex;gap:4px;flex-wrap:wrap"><button class="b" title="Move up" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'up'},this)">&#8593;</button><button class="b" title="Move down" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'down'},this)">&#8595;</button>
+        <button class="b" onclick="var n=prompt('Phase name',${bdEsc387(JSON.stringify(p.name))});if(n)bdPost('/api/bjob/phase',{id:'${p.id}',action:'rename',name:n},this)">Rename</button>
+        <button class="b" onclick="bdPost('/api/bjob/phase',{id:'${p.id}',action:'${p.done_at ? "undone" : "done"}'},this)">${p.done_at ? "Not done" : "Phase done"}</button>
+        ${ts.length ? "" : `<button class="b" onclick="if(confirm('Remove this phase from the job?'))bdPost('/api/bjob/phase',{id:'${p.id}',action:'remove'},this)">Remove</button>`}</span>` : ""}</div>
+      ${ts.map(task).join("")}${!ts.length ? `<div class="bd-tk bd-sm">No tasks yet.</div>` : ""}${ed && !p.done_at ? libFor(p) : ""}</div>`; };
+  const loose = tasks.filter((t) => !t.phase_id || !phases.some((p) => p.id === t.phase_id));
+  const onJob = new Set(phases.map((p) => p.lib_id).filter(Boolean));
+  const contract = !money ? "" : `<div class="bd-c"><div class="bd-h"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:1.05rem"><input type="checkbox" style="width:24px;height:24px" ${j.contract_signed ? "checked" : ""} onchange="bdPost('/api/bjob/contract',{job_id:'${j.id}',signed:this.checked,date:bdV('bc-date')},this)"> Contract signed</label>
+      <input class="bd-in" type="date" id="bc-date" value="${j.contract_date ? String(j.contract_date).slice(0, 10) : phxDate(Date.now())}" ${j.contract_signed ? `onchange="bdPost('/api/bjob/contract',{job_id:'${j.id}',signed:true,date:this.value},this)"` : ""} aria-label="Date signed">
+      ${j.contract_signed && j.contract_by ? `<span class="bd-sm">ticked by ${bdEsc387(klName385(empBy[j.contract_by]))}</span>` : ""}</div>
+    <div>${j.contract_path ? `<a class="bd-att" style="text-decoration:none;border-color:#1f6f3a;background:#0f2d1a;display:inline-block" href="/build/contract/${j.id}" target="_blank">&#128206; Contract attached · view</a> <button class="b noprint" onclick="document.getElementById('bc-file').click()">Replace</button>`
+      : `<button class="bd-att noprint" onclick="document.getElementById('bc-file').click()">&#128206; Attach signed contract</button>`}
+      <input type="file" id="bc-file" accept="image/jpeg,image/png,image/webp,application/pdf" style="display:none" onchange="bdUp387(this,'${j.id}')"><span id="bc-msg" class="bd-sm"></span></div></div></div>`;
+  const head = `<div class="bd-c"><div class="bd-h"><div><div class="bd-sm"><a href="/build" style="color:#8e8e93">&#8592; Build jobs</a></div>
+      <h2 style="margin:4px 0">${bdEsc387(klNo385(j))} · ${bdEsc387(j.title)}</h2>
+      <div><span class="bd-chip">${bdEsc387(BD_KINDS387[j.kind] || j.kind)}</span><span class="bd-chip${j.status === "hold" ? " or" : j.status === "done" ? " ok" : ""}">${BD_STATUS387[j.status] || j.status}</span>${j.delivery_method ? `<span class="bd-chip">Leaves by: ${bdEsc387(j.delivery_method)}</span>` : ""}
+        ${pn.n ? `<span class="bd-chip">${pn.cur ? `Phase ${pn.i + 1} of ${pn.n} · ${bdEsc387(pn.cur.name)}` : `All ${pn.n} phases done`}</span>` : ""}<span class="bd-chip">${allDone} of ${tasks.length} tasks done</span></div>
+      <div class="bd-sm" style="margin-top:4px">${bdEsc387([j.customer, j.vehicle].filter(Boolean).join(" — "))}${cabs.length ? ` · our cab: ${cabs.map((c) => `<a href="/order/${encodeURIComponent(c.order_number)}" style="color:#5eaeff">${bdEsc387(c.order_number)}${c.cab_number ? ` (#${bdEsc387(c.cab_number)})` : ""}</a>`).join(", ")}` : ""}
+        ${money && (j.coyote_order || j.coyote_customer) ? ` · Coyote ${j.coyote_order ? `order ${bdEsc387(j.coyote_order)}` : ""}${j.coyote_customer ? ` · customer ${bdEsc387(j.coyote_customer)}` : ""}` : ""}${money && tasks.length ? ` · est ${sumEst(tasks)} h · ${sumH(tasks)} h worked` : ""}</div></div>
+    ${ed ? `<div class="noprint" style="display:flex;gap:6px;flex-wrap:wrap">${j.status === "open" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'hold'},this)">Put on hold</button><button class="b" onclick="if(confirm('Mark this job finished?${tasks.some((t) => t.state === "open") ? ` ${tasks.filter((t) => t.state === "open").length} of its tasks are still open — they stay on the Kill List.` : ""}'))bdPost('/api/bjob/job',{id:'${j.id}',action:'done'},this)">Finished</button>` : j.status === "hold" ? `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Back in the shop</button>` : `<button class="b" onclick="bdPost('/api/bjob/job',{id:'${j.id}',action:'open'},this)">Reopen</button>`}
+      ${j.status !== "cancelled" && !tasks.some((t) => hBy[t.id]) ? `<button class="b" onclick="if(confirm('Cancel this job? Its open tasks come off the Kill List.'))bdPost('/api/bjob/job',{id:'${j.id}',action:'cancel'},this)">Cancel job</button>` : ""}</div>` : ""}</div>
+    ${money && j.notes ? `<div style="margin-top:8px;white-space:pre-wrap">${bdEsc387(j.notes)}</div>` : ""}
+    ${ed ? `<details class="bd-d noprint" style="margin-top:8px"><summary>Edit job details</summary><div style="margin-top:10px">${bdJobForm387(j, D.delivery, 0)}</div></details>` : ""}</div>`;
+  const addPhases = !ed ? "" : `<details class="bd-c bd-d noprint"${phases.length ? "" : " open"}><summary>+ Add phases</summary>
+    <div class="bd-sm" style="margin:6px 0">Tick the phases this build needs — they're added in library order after the ones already here. Rename or reorder them on the job any time.</div>
+    <div style="display:flex;gap:6px;margin-bottom:4px"><button class="b" onclick="document.querySelectorAll('.bp-ck').forEach(function(c){c.checked=true})">All</button><button class="b" onclick="document.querySelectorAll('.bp-ck').forEach(function(c){c.checked=false})">None</button></div>
+    <div class="bd-lib">${plib.map((l) => `<label><input type="checkbox" class="bp-ck" value="${l.id}"${onJob.has(l.id) ? " disabled" : ""}> ${bdEsc387(l.name)} <span class="bd-sm">${tlib.filter((t) => t.phase_id === l.id).length} tasks${onJob.has(l.id) ? " · already on this job" : ""}</span></label>`).join("")}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="b" style="background:#1f6f3a;border-color:#1f6f3a" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',lib_ids:[].map.call(document.querySelectorAll('.bp-ck:checked'),function(c){return Number(c.value);})},this)">Add the ticked phases</button>
+      <input class="bd-in" id="bp-name" placeholder="Or a one-off phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/phase',{job_id:'${j.id}',action:'add',name:bdV('bp-name')},this)">+ Add</button></div></details>`;
+  const libJson = ed ? JSON.stringify(tlib.map((t) => [t.id, t.phase_id, t.name, t.est_hours == null ? null : Number(t.est_hours)])).replace(/</g, "\\u003c") : "[]";
+  const have = JSON.stringify(tasks.filter((t) => t.lib_id).map((t) => [t.phase_id, t.lib_id]));
+  return bdShell387(me, `${klNo385(j)} · ${j.title}`, `${head}${contract}${addPhases}
+  <div class="bd-c"><div class="bd-h" style="margin-bottom:8px"><h3 style="margin:0">Phases &amp; tasks</h3><span class="bd-sm">The crew works these from the Kill List (Start → steps, notes, photos → Done).</span></div>
+    ${phases.length ? phases.map(phaseBox).join("") : `<div class="bd-sm">No phases yet${ed ? " — tick them under “+ Add phases”." : "."}</div>`}
+    ${loose.length ? `<div class="bd-ph"><div class="bd-phh"><span class="bd-phn">Other tasks</span><span class="bd-sm">${loose.filter((t) => t.state === "done").length} of ${loose.length}${money ? ` · est ${sumEst(loose)} h · ${sumH(loose)} h worked` : ""}</span></div>${loose.map(task).join("")}</div>` : ""}</div>
+  ${ed ? `<script>
+  var BD_LIB = ${libJson}, BD_HAVE = ${have}, BD_PH = ${JSON.stringify(phases.map((p) => [p.id, p.name])).replace(/</g, "\\u003c")};
+  function bdRen387(id, btn){ var row = btn.closest(".bd-tk"), n = prompt("Task name", row ? row.getAttribute("data-t") : ""); if (n && n.trim()) bdPost("/api/bjob/task", { id: id, title: n }, btn); }
+  function bdRm387(id, btn){ if (confirm("Remove this task from the job? (It comes off the Kill List too.)")) bdPost("/api/bjob/task", { id: id, remove: true }, btn); }
+  function bdMv387(id, cur, btn){ var s = document.createElement("select"); s.className = "bd-in"; s.style.cssText = "max-width:190px;padding:6px"; s.setAttribute("aria-label", "Move to phase");
+    [["", "\u2014 no phase \u2014"]].concat(BD_PH).forEach(function(p){ var o = document.createElement("option"); o.value = p[0]; o.textContent = p[1]; if (p[0] === cur) o.selected = true; s.appendChild(o); });
+    s.onchange = function(){ bdPost("/api/bjob/task", { id: id, phase_id: s.value || null }, s); }; btn.replaceWith(s); s.focus(); }
+  function bdLib387(pid, lib){ var box = document.getElementById("bl-" + pid); if (!box) return; lib = Number(lib); if (!lib) { box.innerHTML = '<div class="bd-sm" style="padding:6px 0">Pick a library phase.</div>'; return; }
+    var got = {}; BD_HAVE.forEach(function(h){ if (h[0] === pid) got[h[1]] = 1; });
+    box.innerHTML = BD_LIB.filter(function(t){ return t[1] === lib; }).map(function(t){ var d = got[t[0]]; return '<label><input type="checkbox" class="bl-ck-' + pid + '" value="' + t[0] + '"' + (d ? ' disabled' : '') + '> ' + t[2].replace(/[&<>]/g, function(c){ return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }) + ' <span class="bd-sm">' + (t[3] == null ? "" : t[3] + " h") + (d ? " · already added" : "") + '</span></label>'; }).join("") || '<div class="bd-sm" style="padding:6px 0">No tasks in that library phase.</div>'; }
+  function bdAll387(pid, on){ document.querySelectorAll(".bl-ck-" + pid).forEach(function(c){ if (!c.disabled) c.checked = on; }); }
+  function bdAdd387(pid, btn){ var ids = [].map.call(document.querySelectorAll(".bl-ck-" + pid + ":checked"), function(c){ return Number(c.value); }); if (!ids.length) { alert("Tick at least one task"); return; } bdPost("/api/bjob/tasks-from-lib", { job_id: "${j.id}", phase_id: pid, lib_ids: ids }, btn); }
+  function bdUp387(inp, jid){ var f = inp.files && inp.files[0]; if (!f) return; var m = document.getElementById("bc-msg"); m.textContent = " Uploading…";
+    fetch("/api/bjob/contract-file?job_id=" + jid, { method: "POST", credentials: "same-origin", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f }).then(function(r){ return r.json(); })
+      .then(function(j){ if (!j.ok) { m.textContent = " " + (j.error || "Couldn't attach it"); return; } try { sessionStorage.setItem("bd387y", String(window.scrollY)); } catch (e) {} location.reload(); }).catch(function(){ m.textContent = " Network hiccup — try again"; }); }
+  document.querySelectorAll("[id^=bl-sel-]").forEach(function(s){ if (s.value) bdLib387(s.id.slice(7), s.value); });
+  </script>` : ""}`, on);
+}
+async function bdLibPage387(me, on) {
+  const [plib, tlib] = await Promise.all([db(`build_phase_lib?select=*&order=sort.asc,id.asc`), dbAll252(`build_task_lib?select=*&order=phase_id.asc,sort.asc,id.asc`)]);
+  const live = plib.filter((p) => !p.retired);
+  const row = (t) => `<tr><td><input class="bd-in" style="width:100%" value="${bdEsc387(t.name)}" maxlength="140" onchange="bdPost('/api/bjob/lib',{action:'task',id:${t.id},name:this.value},this,function(){})"></td>
+    <td><input class="bd-in bd-est" type="number" min="0" step="0.25" value="${t.est_hours == null ? "" : Number(t.est_hours)}" onchange="bdPost('/api/bjob/lib',{action:'task',id:${t.id},est_hours:this.value},this,function(){})"></td>
+    <td><button class="b" onclick="bdPost('/api/bjob/lib',{action:'task',id:${t.id},retired:true},this)">Remove</button></td></tr>`;
+  return bdShell387(me, "Build task library", `
+  <div class="bd-h"><h2 style="margin:6px 0">Build task library</h2><a class="bd-a" href="/build">&#8592; Build jobs</a></div>
+  <div class="bd-sm" style="margin-bottom:10px">Ross's phases and tasks with estimated hours (from his spreadsheet). Changes here only affect tasks added from now on — jobs keep what they already have. Names and hours save as you leave the box.</div>
+  ${live.map((p) => { const ts = tlib.filter((t) => t.phase_id === p.id && !t.retired); return `<details class="bd-c bd-d"><summary>${bdEsc387(p.name)} <span class="bd-sm">· ${ts.length} tasks · ${Math.round(ts.reduce((a, t) => a + (Number(t.est_hours) || 0), 0))} h</span></summary>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button class="b" onclick="var n=prompt('Phase name',${bdEsc387(JSON.stringify(p.name))});if(n)bdPost('/api/bjob/lib',{action:'phase',id:${p.id},name:n},this)">Rename phase</button><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',id:${p.id},dir:'up'},this)">&#8593;</button><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',id:${p.id},dir:'down'},this)">&#8595;</button>
+      <button class="b" onclick="if(confirm('Remove this phase from the library? Jobs that have it keep it.'))bdPost('/api/bjob/lib',{action:'phase',id:${p.id},retired:true},this)">Remove phase</button></div>
+    <table class="bd-t"><tr><th>Task</th><th>Est. hours</th><th></th></tr>${ts.map(row).join("")}</table>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><input class="bd-in" id="nt-${p.id}" placeholder="New task" maxlength="140" style="flex:1 1 220px"><input class="bd-in bd-est" id="nh-${p.id}" type="number" min="0" step="0.25" placeholder="h"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'task',phase_id:${p.id},name:bdV('nt-${p.id}'),est_hours:bdV('nh-${p.id}')},this)">+ Add task</button></div></details>`; }).join("")}
+  <div class="bd-c" style="display:flex;gap:6px;flex-wrap:wrap"><input class="bd-in" id="np" placeholder="New phase name" maxlength="80"><button class="b" onclick="bdPost('/api/bjob/lib',{action:'phase',name:bdV('np')},this)">+ Add phase</button></div>`, on);
 }
 // Kailey's Labor by job — Build's billable jobs for a pay period: hours by day and person (exact), the job total rounded ONCE to the
 // quarter hour (Daniel 11/18 09:25), the "Billed in Coyote" tick, and hours worked after the tick marked new
@@ -986,6 +1209,7 @@ const KL_VER385 = crypto.createHash("md5").update(KL_JS385).digest("hex").slice(
 const KL_TAG385 = `<script id="kl385s" src="/kl385.js?v=${KL_VER385}"></script>`;
 // the nav shows "Kill List" only while the switch is ON (kept current by every klOn385 read — the Home screen reads it each load)
 let KL_NAV_ON385 = false;
+let BD_NAV_ON387 = false;   // Block 387: the Build jobs link follows the build_dept switch
 
 // Block 384 (Daniel 11/18 09:16 — "if you have a better way to make sure the clock out for lunch or end of day punches is
 // EASY to get to, let me know"; 09:18 "love it"): the PINNED CLOCK STRIP. A slim bar fixed to the bottom of the screen —
@@ -7606,7 +7830,7 @@ const navBar95 = (isAdmin, showReports = false, tools95 = true, body326 = false)
   return `<style>details.t95>summary::-webkit-details-marker{display:none}</style>
   <div style="text-align:center;margin:-4px 0 14px">
     ${isAdmin ? `<a href="/admin" style="color:#8e8e93;margin-right:16px">Admin console</a>` : ""}
-    <a href="/home" style="color:#8e8e93;margin-right:16px">Home</a>${isAdmin || (typeof KL_NAV_ON385 !== "undefined" && KL_NAV_ON385) ? `<a href="${isAdmin ? "/killlist" : "/kill"}" style="color:#ff9f0a;margin-right:16px;font-weight:700">Kill List</a>` : ""}<!-- Block 385b (Daniel 11/19 09:31): admins always see it, so Ross can load tasks before the switch is ON -->
+    <a href="/home" style="color:#8e8e93;margin-right:16px">Home</a>${isAdmin || (typeof KL_NAV_ON385 !== "undefined" && KL_NAV_ON385) ? `<a href="${isAdmin ? "/killlist" : "/kill"}" style="color:#ff9f0a;margin-right:16px;font-weight:700">Kill List</a>` : ""}<!-- Block 385b (Daniel 11/19 09:31): admins always see it, so Ross can load tasks before the switch is ON -->${isAdmin || tools95 === "time" || (typeof BD_NAV_ON387 !== "undefined" && BD_NAV_ON387) ? `<a href="/build" style="color:#ff9f0a;margin-right:16px;font-weight:700">Build jobs</a>` : ""}<!-- Block 387: admins + Kailey always; everyone once build_dept is ON -->
     <a href="/manager" style="color:#8e8e93;margin-right:16px">Manager console</a>   <!-- Block 157 (owner-rep E2): Manager cockpit -> Manager console, matching "Admin console" -->
     ${isAdmin ? `<a href="/reconcile" style="color:#8e8e93;margin-right:16px">Order Queue</a>` : ""}   <!-- Block 156 (owner-rep E1): White Board -> Order Queue -->
     <a href="/shopboard" style="color:#8e8e93;margin-right:16px">Shop board</a>${/* Block 370 (Daniel 11/5 10:58 "top nav and inside of tools") */ isAdmin || (showReports && tools95 !== "time") ? `
@@ -7646,7 +7870,7 @@ function nav196(emp, showReports = false) {
   if (emp.role === "manager")
     return navBar95(false, showReports, emp.department === "Accounting" ? "time" : emp.department === "Production" ? true : false, true);   // Block 338 (H2): every manager gets the Body + Crating doors (Michael couldn't find Body)   // Block 326: Body managers get the Body door
   return `<div style="text-align:center;margin:-4px 0 14px">
-    <a href="/home" style="color:#8e8e93;margin-right:16px">Home</a>${typeof KL_NAV_ON385 !== "undefined" && KL_NAV_ON385 ? `<a href="/kill" style="color:#ff9f0a;margin-right:16px;font-weight:700">Kill List</a>` : ""}
+    <a href="/home" style="color:#8e8e93;margin-right:16px">Home</a>${typeof KL_NAV_ON385 !== "undefined" && KL_NAV_ON385 ? `<a href="/kill" style="color:#ff9f0a;margin-right:16px;font-weight:700">Kill List</a>` : ""}${typeof BD_NAV_ON387 !== "undefined" && BD_NAV_ON387 ? `<a href="/build" style="color:#ff9f0a;margin-right:16px;font-weight:700">Build jobs</a>` : ""}
     <a href="/shopboard" style="color:#8e8e93;margin-right:16px">Shop board</a>
     <a href="/body" style="color:#8e8e93;margin-right:16px">Body</a>
     <a href="/warehouse" style="color:#8e8e93;margin-right:16px">Crating</a>
@@ -9064,6 +9288,7 @@ const TOGGLE_INFO = {
   body_pace_tv: ["Body pace on the TV", "OFF = Body never shows on the TV board (Daniel 10/25: Body does not run against a clock at launch). ON = a BODY strip under the line tiles — each cab's hours vs allowed, same colors as production."],   // Block 326
   body_pace_notices: ["Body pace notices", "OFF = silence. ON = a bell-only fact to the Body managers when a step runs well past its allowed hours — never a buzz, never to the crew."],   // Block 326
   body_customer_photos_all: ["Customer sees ALL body photos", "OFF = customers see only the in-primer set (work photos stay internal — the filler stigma). ON = every Body photo shows on customer reports and share links."],   // Block 326 (owners' call)
+  build_dept: ["Build Department \u2014 build jobs (Block 387)", "OFF = only admins and accounting see Build jobs (set jobs, phases and tasks up ahead of time). ON = everyone gets the Build jobs page and each job's phases and tasks, read-only — no estimates, hours, Coyote numbers or contract. The crew works the tasks from the Kill List."],
   kill_list: ["Kill List \u2014 to-dos for every department (Block 385)", "ON = staff see the Kill List bar on Home + the Kill List tab, and can start / pause / finish tasks (their clock moves to the Kill List line and Back puts it where it was); requests go to Ross. OFF = hidden from staff (admins can still load tasks and jobs)."],
   supplies_log: ["Supplies used \u2014 staff log (Production, Body Shop, Build)", "ON = '+ Supplies used' on their Home screen any time, 'Used any supplies on this step?' after a step is tapped done, and right AFTER End of day clocks them out the screen asks what they used (never in front of the clock-out). Warehouse only on a day they help Production, Build or Body. OFF = hidden everywhere."],   // Block 382 · Block 388: clock out first, then ask
   // Block 388 (Daniel 11/30): supplies_required RETIRED — End of day clocks out first; the row stays in feature_toggle, unused
@@ -22047,6 +22272,230 @@ self.addEventListener("notificationclick", (e) => {
       res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-cache", etag: `"${KL_VER385}"` });
       return res.end(KL_JS385);
     }
+    // ===== Block 387: THE BUILD DEPARTMENT (Plan 104 §10) — pages /build · /build/J-xxxx · /build/library · /build/contract/<job>; API /api/bjob/* =====
+    if (url.pathname === "/build" || url.pathname.startsWith("/build/") || url.pathname.startsWith("/api/bjob/")) {
+      const isPageB = !url.pathname.startsWith("/api/");
+      const sidB = await liveSession(req);
+      if (!sidB) { if (isPageB) { res.writeHead(302, { Location: "/login" }); return res.end(); } return json(401, { ok: false, error: "Signed out — sign in again" }); }
+      const [[meB], onB] = await Promise.all([db(`employee?select=id,first_name,last_name,role,department,lines,pay_type,must_change_pin&id=eq.${sidB}`), bdOn387()]);
+      if (!meB) { if (isPageB) { res.writeHead(302, { Location: "/login" }); return res.end(); } return json(401, { ok: false, error: "Signed out" }); }
+      if (isPageB && meB.must_change_pin) { res.writeHead(302, { Location: "/change-pin" }); return res.end(); }
+      const edB = bdMoney387(meB);
+      if (!onB && !edB) { if (isPageB) { res.writeHead(302, { Location: "/home" }); return res.end(); } return json(403, { ok: false, error: "The Build Department isn't turned on yet" }); }
+      if (!isPageB && req.method === "POST" && !edB) return json(403, { ok: false, error: "Admins and accounting only" });
+      const nowB = new Date();
+      const jobB = async (id) => { if (!isUuid(id)) return null; const [j] = await db(`kill_job?select=*&id=eq.${id}`); return j && j.kind !== "shop" ? j : null; };
+      const nextNoB = async () => { const [m] = await db(`kill_job?select=job_no&order=job_no.desc&limit=1`); return (m ? Number(m.job_no) || 0 : 0) + 1; };
+
+      // ---- pages ----
+      if (url.pathname === "/build" && req.method === "GET") {
+        const st = ["current", "done", "cancelled"].includes(url.searchParams.get("st")) ? url.searchParams.get("st") : "current";
+        const q = String(url.searchParams.get("q") || "").trim().slice(0, 80);
+        const [rows, del, nx] = await Promise.all([bdListData387(st, q), db(`pick_list_item?select=label&list_key=eq.delivery_method&retired=is.false&order=sort_order.asc`).catch(() => []), edB ? nextNoB() : 0]);
+        return send(200, "text/html; charset=utf-8", bdListPage387(meB, rows, st, q, onB, del.map((d) => d.label), nx));
+      }
+      if (url.pathname === "/build/library" && req.method === "GET") {
+        if (!bdAdmin387(meB)) { res.writeHead(302, { Location: "/build" }); return res.end(); }
+        return send(200, "text/html; charset=utf-8", await bdLibPage387(meB, onB));
+      }
+      if (url.pathname.startsWith("/build/contract/") && req.method === "GET") {
+        if (!edB) { res.writeHead(404); return res.end(); }
+        const j = await jobB(url.pathname.slice("/build/contract/".length)); if (!j || !j.contract_path) { res.writeHead(404); return res.end(); }
+        const r = await fetch(`${SUPABASE_URL}/storage/v1/object/cab-photos/${j.contract_path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+        if (!r.ok) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { "content-type": j.contract_type || r.headers.get("content-type") || "application/octet-stream", "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
+        return res.end(Buffer.from(await r.arrayBuffer()));
+      }
+      if (url.pathname.startsWith("/build/") && req.method === "GET") {
+        let noB = ""; try { noB = decodeURIComponent(url.pathname.slice("/build/".length)); } catch (eB) { noB = ""; }
+        const D = await bdJobData387(noB);
+        if (!D) return send(404, "text/html; charset=utf-8", bdShell387(meB, "Not found", `<div class="bd-c">That build job isn't here. <a href="/build" style="color:#5eaeff">All build jobs</a></div>`, onB));
+        return send(200, "text/html; charset=utf-8", bdJobPage387(meB, D, onB));
+      }
+
+      // ---- the job: create / edit / status ----
+      if (url.pathname === "/api/bjob/job" && req.method === "POST") {
+        const b = await body(req);
+        const j0 = b.id ? await jobB(b.id) : null; if (b.id && !j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const act = String(b.action || "save");
+        if (act === "save") {
+          const no = bdNoNum387(b.no); if (no == null || no < 1) return json(400, { ok: false, error: "The J-number is a number — like J-8030" });
+          const [clash] = await db(`kill_job?select=id,title&job_no=eq.${no}`);
+          if (clash && (!j0 || clash.id !== j0.id)) return json(400, { ok: false, error: `${klNo385({ job_no: no })} is already used by “${clash.title}”` });
+          const kind = BD_KINDS387[b.kind] ? b.kind : "full_build";
+          const customer = String(b.customer || "").trim().slice(0, 120), vehicle = String(b.vehicle || "").trim().slice(0, 120);
+          const title = (String(b.title || "").trim() || [customer, vehicle].filter(Boolean).join(" - ")).slice(0, 140);
+          if (!title) return json(400, { ok: false, error: "Give it a customer and vehicle (or a job name)" });
+          let ids = []; const cabTxt = klArr385(b.cabs).map((x) => String(x || "").trim()).filter(Boolean).slice(0, 12);
+          if (cabTxt.length) { const found = await db(`build?select=id,order_number&order_number=in.(${cabTxt.map((c) => `"${c.replace(/["\\,()]/g, "")}"`).join(",")})`); const miss = cabTxt.filter((c) => !found.some((f) => String(f.order_number) === c));
+            if (miss.length) return json(400, { ok: false, error: `No production cab with order # ${miss.join(", ")}` }); ids = [...new Set(found.map((f) => f.id))]; }
+          const row = { job_no: no, title, kind, customer, vehicle, coyote_customer: String(b.coyote_customer || "").trim().slice(0, 40), coyote_order: String(b.coyote_order || "").trim().slice(0, 40),
+            delivery_method: String(b.delivery_method || "").trim().slice(0, 60), build_ids: ids, notes: String(b.notes || "").slice(0, 2000), department: "Build", updated_at: nowB.toISOString() };
+          let j;
+          if (j0) { [j] = await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify(row) });
+            logEvent("build.job_edited", meB.id, { job_id: j0.id, title, was: { job_no: j0.job_no, title: j0.title, kind: j0.kind, customer: j0.customer, vehicle: j0.vehicle, coyote_customer: j0.coyote_customer, coyote_order: j0.coyote_order, delivery_method: j0.delivery_method, build_ids: j0.build_ids } }); }
+          else { const last = await db(`kill_job?select=sort&order=sort.desc&limit=1`);
+            [j] = await db("kill_job", { method: "POST", body: JSON.stringify({ ...row, billable: true, status: "open", sort: (last[0] ? Number(last[0].sort) || 0 : 0) + 10, created_by: meB.id }) });
+            logEvent("build.job_added", meB.id, { job_id: j.id, job_no: no, title, kind, coyote_order: row.coyote_order, coyote_customer: row.coyote_customer }); }
+          const jr = j || { ...(j0 || {}), ...row };   // the PATCH may not echo the row back
+          return json(200, { ok: true, id: jr.id, url: bdUrl387(jr) });
+        }
+        if (!j0) return json(400, { ok: false, error: "Which job?" });
+        if (["done", "hold", "open", "cancel"].includes(act)) {
+          const status = act === "cancel" ? "cancelled" : act;
+          if (status === "cancelled") { const ts = await db(`kill_task?select=id&job_id=eq.${j0.id}`); const h = ts.length ? await klHours385({ taskIds: ts.map((t) => t.id) }, 0, Date.now() + 60000) : [];
+            if (h.some((x) => x.ms > 0)) return json(400, { ok: false, error: "Time has been worked on this job — finish it or put it on hold instead" }); }
+          await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ status, ...(status === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : status === "open" ? { done_at: null, done_by: null } : {}), updated_at: nowB.toISOString() }) });
+          let offB = 0;   // Fable audit: a cancelled job's open tasks must not sit on the crew's Kill List waiting to be started
+          if (status === "cancelled") { const hit = await db(`kill_task?job_id=eq.${j0.id}&state=in.(open,requested)`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) }); offB = Array.isArray(hit) ? hit.length : 0; }
+          if (offB) logEvent("build.job_tasks_cancelled", meB.id, { job_id: j0.id, title: j0.title, tasks: offB });
+          logEvent(j0.status === "done" && status === "open" ? "build.job_reopened" : "build.job_" + status, meB.id, { job_id: j0.id, title: j0.title, was: j0.status });
+          return json(200, { ok: true });
+        }
+        return json(400, { ok: false, error: "Unknown action" });
+      }
+
+      // ---- the contract: checkbox + date, optional signed copy ----
+      if (url.pathname === "/api/bjob/contract" && req.method === "POST") {
+        const b = await body(req); const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const signed = b.signed === true, date = /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || "")) ? b.date : phxDate(Date.now());
+        await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify(signed ? { contract_signed: true, contract_date: date, contract_by: meB.id } : { contract_signed: false, contract_date: null, contract_by: null }) });
+        logEvent("build.contract", meB.id, { job_id: j0.id, signed, date: signed ? date : null, was: { signed: j0.contract_signed, date: j0.contract_date } });
+        return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/contract-file" && req.method === "POST") {
+        const j0 = await jobB(url.searchParams.get("job_id")); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const ctype = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+        const ext = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf" }[ctype];
+        if (!ext) return json(415, { ok: false, error: /hei[cf]/.test(ctype) ? "That photo format (HEIC) can't be stored — take the photo with the camera button, or attach a PDF" : "Attach a photo (JPEG / PNG) or a PDF" });
+        const chunks = []; let size = 0, over = false;
+        await new Promise((resolve) => { req.on("data", (c) => { size += c.length; if (size > 15000000) { over = true; req.destroy(); } else chunks.push(c); }); req.on("end", resolve); req.on("close", resolve); });
+        if (over) return json(413, { ok: false, error: "That file is too large (15 MB max)" });
+        const buf = Buffer.concat(chunks); if (buf.length < 200) return json(400, { ok: false, error: "That file came through empty — try again" });
+        const sigB = (a, z) => buf.subarray(a, z).toString("latin1");   // Fable audit: the file must really be what it claims
+        const realB = ext === "pdf" ? sigB(0, 5) === "%PDF-" : ext === "jpg" ? buf[0] === 0xff && buf[1] === 0xd8 : ext === "png" ? sigB(1, 4) === "PNG" : sigB(0, 4) === "RIFF" && sigB(8, 12) === "WEBP";
+        if (!realB) return json(415, { ok: false, error: "That file isn't a real photo or PDF — try again" });
+        const path = `job/${j0.id}/contract-${Date.now()}.${ext}`;
+        const up = await fetch(`${SUPABASE_URL}/storage/v1/object/cab-photos/${path}`, { method: "POST", headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": ctype }, body: buf });
+        if (!up.ok) { console.error("contract store failed:", up.status); return json(500, { ok: false, error: "Could not store the file" }); }
+        await db(`kill_job?id=eq.${j0.id}`, { method: "PATCH", body: JSON.stringify({ contract_path: path, contract_type: ctype, contract_at: nowB.toISOString(), ...(j0.contract_signed ? {} : { contract_signed: true, contract_date: phxDate(Date.now()), contract_by: meB.id }) }) });   // attaching it = signed
+        logEvent("build.contract_file", meB.id, { job_id: j0.id, bytes: buf.length, type: ctype, replaced: j0.contract_path || null });
+        return json(200, { ok: true });
+      }
+
+      // ---- phases on a job ----
+      if (url.pathname === "/api/bjob/phase" && req.method === "POST") {
+        const b = await body(req); const act = String(b.action || "");
+        if (act === "add") {
+          const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+          const [cur, lib] = await Promise.all([db(`job_phase?select=id,lib_id,sort&job_id=eq.${j0.id}&removed=is.false&order=sort.desc`), db(`build_phase_lib?select=id,name,sort&retired=is.false&order=sort.asc,id.asc`)]);
+          let s = cur.length ? Number(cur[0].sort) || 0 : 0; const have = new Set(cur.map((p) => p.lib_id).filter(Boolean)); const rows = [];
+          const want = new Set(klArr385(b.lib_ids).map(Number));
+          for (const l of lib) if (want.has(l.id) && !have.has(l.id)) rows.push({ job_id: j0.id, lib_id: l.id, name: l.name, sort: (s += 10), removed: false, created_by: meB.id });
+          const nm = String(b.name || "").trim().slice(0, 80); if (nm) rows.push({ job_id: j0.id, name: nm, sort: (s += 10), removed: false, created_by: meB.id });
+          if (!rows.length) return json(400, { ok: false, error: "Tick a phase (or type a name)" });
+          await db("job_phase", { method: "POST", body: JSON.stringify(rows) });
+          logEvent("build.phases_added", meB.id, { job_id: j0.id, names: rows.map((r) => r.name) });
+          return json(200, { ok: true });
+        }
+        if (!isUuid(b.id)) return json(400, { ok: false, error: "Which phase?" });
+        const [p] = await db(`job_phase?select=*&id=eq.${b.id}&removed=is.false`); if (!p) return json(404, { ok: false, error: "That phase isn't there anymore" });
+        if (act === "rename") { const nm = String(b.name || "").trim().slice(0, 80); if (!nm) return json(400, { ok: false, error: "Give it a name" });
+          await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ name: nm }) }); logEvent("build.phase_renamed", meB.id, { job_id: p.job_id, phase_id: p.id, from: p.name, to: nm }); return json(200, { ok: true }); }
+        if (act === "done" || act === "undone") { await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify(act === "done" ? { done_at: nowB.toISOString(), done_by: meB.id } : { done_at: null, done_by: null }) });
+          logEvent("build.phase_" + act, meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name }); return json(200, { ok: true }); }
+        if (act === "remove") { const [t] = await db(`kill_task?select=id&phase_id=eq.${p.id}&limit=1`); if (t) return json(400, { ok: false, error: "Move or remove its tasks first" });
+          await db(`job_phase?id=eq.${p.id}`, { method: "PATCH", body: JSON.stringify({ removed: true }) }); logEvent("build.phase_removed", meB.id, { job_id: p.job_id, phase_id: p.id, name: p.name }); return json(200, { ok: true }); }
+        if (act === "up" || act === "down") {
+          const peers = await db(`job_phase?select=id,sort&job_id=eq.${p.job_id}&removed=is.false&order=sort.asc,created_at.asc`);
+          const i = peers.findIndex((x) => x.id === p.id), k = act === "up" ? i - 1 : i + 1; if (i < 0 || k < 0 || k >= peers.length) return json(200, { ok: true });
+          const sa = Number(peers[i].sort), sb = Number(peers[k].sort) === sa ? sa + (act === "up" ? -1 : 1) : Number(peers[k].sort);
+          await Promise.all([db(`job_phase?id=eq.${peers[i].id}`, { method: "PATCH", body: JSON.stringify({ sort: sb }) }), db(`job_phase?id=eq.${peers[k].id}`, { method: "PATCH", body: JSON.stringify({ sort: sa }) })]);
+          return json(200, { ok: true });
+        }
+        return json(400, { ok: false, error: "Unknown action" });
+      }
+
+      // ---- tasks on a job: from the library, typed, quick edits (estimate, phase) ----
+      const phaseOfB = async (jobId, pid) => { if (!pid) return null; if (!isUuid(pid)) return undefined; const [p] = await db(`job_phase?select=id,job_id&id=eq.${pid}&removed=is.false`); return p && p.job_id === jobId ? p : undefined; };
+      const newTasksB = async (j0, rows) => {   // Kill List tasks, assigned to the Build department, at the end of the open list
+        const peers = await db(`kill_task?select=sort&state=eq.open&order=sort.desc&limit=1`); let s = peers[0] ? Number(peers[0].sort) || 0 : 0;
+        const made = await db("kill_task", { method: "POST", body: JSON.stringify(rows.map((r) => ({ job_id: j0.id, title: r.title, est_hours: r.est, phase_id: r.phase_id, lib_id: r.lib_id || null, depts: ["Build"], state: "open", sort: (s += 10), created_by: meB.id }))) });
+        if (made.length) db("event_log", { method: "POST", body: JSON.stringify(made.map((t) => ({ event_type: "kill.added", actor_id: meB.id, payload: { task_id: t.id, title: t.title, job_id: j0.id, phase_id: t.phase_id, lib_id: t.lib_id, depts: ["Build"], via: "build" } }))) }).catch((e) => console.error("event_log write failed:", e.message));   // Fable audit: one write for the batch
+        return made;
+      };
+      const estB = (v) => v === "" || v == null ? null : Math.max(0, Math.min(999, Math.round((Number(v) || 0) * 100) / 100));
+      if (url.pathname === "/api/bjob/tasks-from-lib" && req.method === "POST") {
+        const b = await body(req); const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const ph = await phaseOfB(j0.id, b.phase_id); if (ph === undefined) return json(400, { ok: false, error: "That phase isn't on this job" });
+        const ids = [...new Set(klArr385(b.lib_ids).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 200); if (!ids.length) return json(400, { ok: false, error: "Tick at least one task" });
+        const [lib, have] = await Promise.all([db(`build_task_lib?select=id,name,est_hours,sort,phase_id&id=in.(${ids.join(",")})&order=phase_id.asc,sort.asc,id.asc`), db(`kill_task?select=lib_id&job_id=eq.${j0.id}&lib_id=not.is.null&state=not.in.(cancelled,declined)${ph ? `&phase_id=eq.${ph.id}` : ""}`)]);
+        const got = new Set(have.map((t) => t.lib_id)), add = lib.filter((t) => !got.has(t.id));
+        if (!add.length) return json(400, { ok: false, error: "Those are already on this phase" });
+        await newTasksB(j0, add.map((t) => ({ title: t.name, est: t.est_hours == null ? null : Number(t.est_hours), phase_id: ph ? ph.id : null, lib_id: t.id })));
+        return json(200, { ok: true, added: add.length });
+      }
+      if (url.pathname === "/api/bjob/task-add" && req.method === "POST") {
+        const b = await body(req); const j0 = await jobB(b.job_id); if (!j0) return json(404, { ok: false, error: "That job isn't there anymore" });
+        const ph = await phaseOfB(j0.id, b.phase_id); if (ph === undefined) return json(400, { ok: false, error: "That phase isn't on this job" });
+        const title = String(b.title || "").trim().slice(0, 140); if (!title) return json(400, { ok: false, error: "Type the task" });
+        await newTasksB(j0, [{ title, est: estB(b.est_hours), phase_id: ph ? ph.id : null }]);
+        return json(200, { ok: true });
+      }
+      if (url.pathname === "/api/bjob/task" && req.method === "POST") {
+        const b = await body(req); if (!isUuid(b.id)) return json(400, { ok: false, error: "Which task?" });
+        const [t] = await db(`kill_task?select=id,job_id,title,est_hours,phase_id,state&id=eq.${b.id}`); const j0 = t && t.job_id ? await jobB(t.job_id) : null;
+        if (!t || !j0) return json(404, { ok: false, error: "That task isn't on a build job" });
+        if (b.remove === true) {   // Fable audit: a wrong tick from the library has to come back off — only while nothing has been worked on it
+          if (!["open", "requested"].includes(t.state)) return json(400, { ok: false, error: "That task isn't open" });
+          const [w] = await db(`kill_work?select=id&task_id=eq.${t.id}&voided=is.false&limit=1`);
+          if (w) return json(400, { ok: false, error: "Someone has worked on this one — finish or cancel it from the Kill List so the time is kept" });
+          await db(`kill_task?id=eq.${t.id}`, { method: "PATCH", body: JSON.stringify({ state: "cancelled", cancelled_at: nowB.toISOString(), cancelled_by: meB.id, updated_at: nowB.toISOString() }) });
+          logEvent("kill.cancelled", meB.id, { task_id: t.id, job_id: j0.id, title: t.title, reason: "removed from the build job", was: t.state, via: "build" });
+          return json(200, { ok: true });
+        }
+        const p = {}, was = {};
+        if ("title" in b) { const nt = String(b.title || "").trim().slice(0, 140); if (!nt) return json(400, { ok: false, error: "Give it a name" }); p.title = nt; was.title = t.title; }
+        if ("est_hours" in b) { p.est_hours = estB(b.est_hours); was.est_hours = t.est_hours; }
+        if ("phase_id" in b) { const ph = await phaseOfB(j0.id, b.phase_id || null); if (ph === undefined) return json(400, { ok: false, error: "That phase isn't on this job" }); p.phase_id = ph ? ph.id : null; was.phase_id = t.phase_id; }
+        if (!Object.keys(p).length) return json(400, { ok: false, error: "Nothing to change" });
+        await db(`kill_task?id=eq.${t.id}`, { method: "PATCH", body: JSON.stringify({ ...p, updated_at: nowB.toISOString() }) });
+        logEvent("build.task_edited", meB.id, { task_id: t.id, job_id: j0.id, title: t.title, to: p, was });
+        return json(200, { ok: true });
+      }
+
+      // ---- the library (admins) ----
+      if (url.pathname === "/api/bjob/lib" && req.method === "POST") {
+        if (!bdAdmin387(meB)) return json(403, { ok: false, error: "Admins only" });
+        const b = await body(req); const act = String(b.action || "");
+        if (act === "phase") {
+          if (b.id == null) { const nm = String(b.name || "").trim().slice(0, 80); if (!nm) return json(400, { ok: false, error: "Give the phase a name" });
+            const [last] = await db(`build_phase_lib?select=sort&order=sort.desc&limit=1`); await db("build_phase_lib", { method: "POST", body: JSON.stringify({ name: nm, sort: (last ? Number(last.sort) || 0 : 0) + 10, retired: false }) });
+            logEvent("build.lib_phase_added", meB.id, { name: nm }); return json(200, { ok: true }); }
+          const id = Number(b.id); const [p] = await db(`build_phase_lib?select=*&id=eq.${id}`); if (!p) return json(404, { ok: false, error: "That phase isn't there anymore" });
+          if (b.dir === "up" || b.dir === "down") { const peers = await db(`build_phase_lib?select=id,sort&retired=is.false&order=sort.asc,id.asc`); const i = peers.findIndex((x) => x.id === id), k = b.dir === "up" ? i - 1 : i + 1;
+            if (i < 0 || k < 0 || k >= peers.length) return json(200, { ok: true });
+            const sa = Number(peers[i].sort), sb = Number(peers[k].sort) === sa ? sa + (b.dir === "up" ? -1 : 1) : Number(peers[k].sort);
+            await Promise.all([db(`build_phase_lib?id=eq.${peers[i].id}`, { method: "PATCH", body: JSON.stringify({ sort: sb }) }), db(`build_phase_lib?id=eq.${peers[k].id}`, { method: "PATCH", body: JSON.stringify({ sort: sa }) })]); return json(200, { ok: true }); }
+          const pp = {}; if (b.retired === true) pp.retired = true; if (typeof b.name === "string" && b.name.trim()) pp.name = b.name.trim().slice(0, 80);
+          if (!Object.keys(pp).length) return json(400, { ok: false, error: "Nothing to change" });
+          await db(`build_phase_lib?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(pp) }); logEvent("build.lib_phase_edited", meB.id, { id, to: pp, was: { name: p.name } }); return json(200, { ok: true });
+        }
+        if (act === "task") {
+          if (b.id == null) { const pid = Number(b.phase_id); const [p] = await db(`build_phase_lib?select=id&id=eq.${pid}`); if (!p) return json(400, { ok: false, error: "Which phase?" });
+            const nm = String(b.name || "").trim().slice(0, 140); if (!nm) return json(400, { ok: false, error: "Type the task" });
+            const [last] = await db(`build_task_lib?select=sort&phase_id=eq.${pid}&order=sort.desc&limit=1`);
+            await db("build_task_lib", { method: "POST", body: JSON.stringify({ phase_id: pid, name: nm, est_hours: estB(b.est_hours), sort: (last ? Number(last.sort) || 0 : 0) + 10, retired: false }) });
+            logEvent("build.lib_task_added", meB.id, { phase_id: pid, name: nm }); return json(200, { ok: true }); }
+          const id = Number(b.id); const [t] = await db(`build_task_lib?select=*&id=eq.${id}`); if (!t) return json(404, { ok: false, error: "That task isn't there anymore" });
+          const pp = {}; if (b.retired === true) pp.retired = true; if (typeof b.name === "string" && b.name.trim()) pp.name = b.name.trim().slice(0, 140); if ("est_hours" in b) pp.est_hours = estB(b.est_hours);
+          if (!Object.keys(pp).length) return json(400, { ok: false, error: "Nothing to change" });
+          await db(`build_task_lib?id=eq.${id}`, { method: "PATCH", body: JSON.stringify(pp) }); logEvent("build.lib_task_edited", meB.id, { id, to: pp, was: { name: t.name, est_hours: t.est_hours } }); return json(200, { ok: true });
+        }
+        return json(400, { ok: false, error: "Unknown action" });
+      }
+      return json(404, { ok: false, error: "Not found" });
+    }
     if (url.pathname.startsWith("/api/kill/") || url.pathname === "/kill" || url.pathname === "/killlist" || url.pathname === "/killlist/labor" || url.pathname === "/killlist/labor.csv" || url.pathname.startsWith("/kl385/photo/")) {
       const isPage385 = !url.pathname.startsWith("/api/");
       const sidK = await liveSession(req);
@@ -22155,7 +22604,7 @@ self.addEventListener("notificationclick", (e) => {
           const st = steps.filter((x) => x.task_id === t.id && !x.cancelled), j = t.job_id ? jobBy[t.job_id] : null, d = klDeptOf385(t, E.by);
           const hBy = {}; for (const h of hrs) if (h.task_id === t.id) hBy[h.employee_id] = (hBy[h.employee_id] || 0) + h.ms;
           return { id: t.id, title: t.title, pri: t.priority || 0, state: t.state, job: j ? { id: j.id, no: klNo385(j), title: j.title, kind: KL_KINDS385[j.kind] || "", billable: j.billable } : null, dept: d, color: KL_COLOR385[d] || "#8e8e93", who: klWho385(t, E.by),
-            steps: st.length, checked: st.filter((x) => x.checked_at).length, hours: klH385(Object.values(hBy).reduce((a, b) => a + b, 0)), est: t.est_hours, due: t.due_date,
+            steps: st.length, checked: st.filter((x) => x.checked_at).length, hours: klH385(Object.values(hBy).reduce((a, b) => a + b, 0)), est: t.job_id && !bdMoney387(meK) ? null : t.est_hours, due: t.due_date,   /* Block 387: a build job's estimate = admins + accounting only */
             on: openWork.filter((w) => w.task_id === t.id).map((w) => klName385(E.by[w.employee_id])).filter(Boolean), meOn: openWork.some((w) => w.task_id === t.id && w.employee_id === meK.id), myOpen: openWorkAll.some((w) => w.task_id === t.id && w.employee_id === meK.id),
             workers: Object.entries(hBy).map(([id, ms]) => ({ name: klName385(E.by[id]), h: klH385(ms) })).sort((x, y) => y.h - x.h || String(x.name).localeCompare(String(y.name)))   /* Fable audit: most hours first — the order used to follow whichever punch the database returned first */,
             done_at: t.done_at, done_by: klName385(E.by[t.done_by]), requested_by: klName385(E.by[t.requested_by]), request_note: t.request_note || "", decline_reason: t.decline_reason || "", created_at: t.created_at,
@@ -22174,7 +22623,7 @@ self.addEventListener("notificationclick", (e) => {
         const liveT = work.filter((w) => klLive385(w, onNowT, E.by));
         const hBy = {}; for (const h of hrs) hBy[h.employee_id] = (hBy[h.employee_id] || 0) + h.ms;
         const canEdit = klCanEdit385(meK, t, E.by), seeHidden = canEdit;
-        return json(200, { ok: true, task: { id: t.id, title: t.title, details: t.details, pri: t.priority || 0, state: t.state, est: t.est_hours, due: t.due_date, depts: klArr385(t.depts), mgr_depts: klArr385(t.mgr_depts), people: klArr385(t.people),
+        return json(200, { ok: true, task: { id: t.id, title: t.title, details: t.details, pri: t.priority || 0, state: t.state, est: t.job_id && !bdMoney387(meK) ? null : t.est_hours, due: t.due_date,   /* Block 387 */ depts: klArr385(t.depts), mgr_depts: klArr385(t.mgr_depts), people: klArr385(t.people),
             who: klWho385(t, E.by), dept: klDeptOf385(t, E.by), color: KL_COLOR385[klDeptOf385(t, E.by)] || "#8e8e93", job_id: t.job_id, created_by: klName385(E.by[t.created_by]), created_at: t.created_at,
             done_at: t.done_at, done_by: klName385(E.by[t.done_by]), requested_by: klName385(E.by[t.requested_by]), request_note: t.request_note || "", decline_reason: t.decline_reason || "", reopen_reason: t.reopen_reason || "" },
           job: job ? { id: job.id, no: klNo385(job), title: job.title, kind: KL_KINDS385[job.kind] || "", billable: job.billable } : null,
@@ -22214,6 +22663,8 @@ self.addEventListener("notificationclick", (e) => {
         const due = /^\d{4}-\d{2}-\d{2}$/.test(String(b.due_date || "")) ? b.due_date : null;
         let jobId = null; if (b.job_id) { if (!isUuid(b.job_id)) return json(400, { ok: false, error: "That job isn't valid" }); const [j] = await db(`kill_job?select=id,status&id=eq.${b.job_id}`); if (!j) return json(400, { ok: false, error: "That job isn't there anymore" }); jobId = j.id; }
         const row = { title, details: String(b.details || "").slice(0, 4000), priority: pri, est_hours: est, due_date: due, job_id: jobId, ...draft, updated_at: nowK.toISOString() };
+        if ((jobId || (t0 && t0.job_id)) && !bdMoney387(meK)) row.est_hours = t0 ? t0.est_hours : null;   // Block 387: only admins + accounting set a build job's estimate (the editor hides it from everyone else)
+        if (t0 && t0.job_id !== jobId) row.phase_id = null;   // Block 387: moved to another job (or off one) → its phase doesn't come along
         let t;
         if (t0) {
           if ((Array.isArray(b.steps_edit) || klArr385(b.steps).length) && t0.state !== "open") return json(400, { ok: false, error: "That task isn't open — re-open it to change its steps" });   // Fable audit: a finished task's steps are history
@@ -23868,6 +24319,7 @@ self.addEventListener("notificationclick", (e) => {
         body: JSON.stringify({ enabled: Boolean(enabled), changed_by: adminId, changed_at: new Date().toISOString() }) });
       logEvent("toggle.flipped", adminId, { key, enabled: Boolean(enabled) });
       if (key === "kill_list") KL_NAV_ON385 = Boolean(enabled);   // Block 385 (Fable audit): the nav link follows the switch at once
+      if (key === "build_dept") BD_NAV_ON387 = Boolean(enabled);   // Block 387: same for Build jobs
       return json(200, { ok: true });
     }
 
